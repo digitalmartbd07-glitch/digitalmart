@@ -1,7 +1,5 @@
 import { getMongoClient, isMongoConfigured } from "@/lib/mongodb";
 
-export const dynamic = "force-dynamic";
-
 const DB_NAME = process.env.MONGODB_DB || "digitalmart";
 const DOC_ID = "main";
 

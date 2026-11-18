@@ -1,7 +1,5 @@
 import { isCloudinaryConfigured, uploadToCloudinary } from "@/lib/cloudinary";
 
-export const dynamic = "force-dynamic";
-
 export async function POST(request: Request) {
   if (!isCloudinaryConfigured) {
     return Response.json({ configured: false, error: "not_configured" }, { status: 503 });
