@@ -1,7 +1,12 @@
 import { getMongoClient, isMongoConfigured } from "@/lib/mongodb";
 
 const DB_NAME = process.env.MONGODB_DB || "digitalmart";
-const DOC_ID = "main";
+const DOC_IDS = new Set(["main", "settings"]);
+
+function resolveDocId(request: Request) {
+  const doc = new URL(request.url).searchParams.get("doc") || "main";
+  return DOC_IDS.has(doc) ? doc : "main";
+}
 
 type StoredDoc = {
   _id: string;
@@ -9,13 +14,16 @@ type StoredDoc = {
   updatedAt: string;
 };
 
-export async function GET() {
+export async function GET(request: Request) {
   if (!isMongoConfigured) {
     return Response.json({ configured: false, data: null, updatedAt: null });
   }
   try {
     const client = await getMongoClient();
-    const doc = await client.db(DB_NAME).collection<StoredDoc>("site_content").findOne({ _id: DOC_ID });
+    const doc = await client
+      .db(DB_NAME)
+      .collection<StoredDoc>("site_content")
+      .findOne({ _id: resolveDocId(request) });
     return Response.json({ configured: true, data: doc?.data ?? null, updatedAt: doc?.updatedAt ?? null });
   } catch {
     return Response.json({ configured: true, error: "db_error", data: null, updatedAt: null }, { status: 500 });
@@ -36,7 +44,7 @@ export async function PUT(request: Request) {
     await client
       .db(DB_NAME)
       .collection<StoredDoc>("site_content")
-      .updateOne({ _id: DOC_ID }, { $set: { data: body.data, updatedAt } }, { upsert: true });
+      .updateOne({ _id: resolveDocId(request) }, { $set: { data: body.data, updatedAt } }, { upsert: true });
     return Response.json({ configured: true, ok: true, updatedAt });
   } catch {
     return Response.json({ configured: true, error: "db_error" }, { status: 500 });

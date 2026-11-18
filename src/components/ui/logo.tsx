@@ -22,7 +22,7 @@ export function Logo({
     <Link href="/" className={cn("group inline-flex flex-col items-start gap-1", className)} aria-label={`${storeName} home`}>
       {identity.logoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- admin-supplied logo (URL or uploaded data URL)
-        <img src={identity.logoUrl} alt={storeName} className="h-[26px] w-auto object-contain sm:h-8 lg:h-9" />
+        <img src={identity.logoUrl} alt={storeName} className="h-[32px] w-auto object-contain sm:h-10 lg:h-12" />
       ) : (
         <Image
           src={dark ? "/images/brand/dm-wordmark-dark.svg" : "/images/brand/dm-wordmark.svg"}
@@ -30,7 +30,7 @@ export function Logo({
           width={13975}
           height={1450}
           unoptimized
-          className="h-[30px] w-auto transition-opacity duration-300 group-hover:opacity-85 sm:h-9 lg:h-10"
+          className="h-[36px] w-auto transition-opacity duration-300 group-hover:opacity-85 sm:h-11 lg:h-12"
         />
       )}
       {!compact && (
