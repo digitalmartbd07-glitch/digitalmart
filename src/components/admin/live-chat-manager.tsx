@@ -113,7 +113,10 @@ export function LiveChatManager() {
 
   const loadList = useCallback(async () => {
     try {
-      const body = await apiFetch<{ threads: ThreadSummary[]; unread: number }>("/api/admin/live-chat?limit=100");
+      const body = await apiFetch<{ threads: ThreadSummary[]; unread: number }>(
+        `/api/admin/live-chat?limit=100&t=${Date.now()}`,
+        { cache: "no-store" }
+      );
       setThreads(body.threads);
       setUnread(body.unread);
       setError("");
@@ -133,10 +136,25 @@ export function LiveChatManager() {
     };
   }, [loadList]);
 
+  useEffect(() => {
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void loadList();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, [loadList]);
+
   const loadDetail = useCallback(async (id: string, silent = false) => {
     if (!silent) setDetailLoading(true);
     try {
-      const body = await apiFetch<{ thread: ThreadDetail }>(`/api/admin/live-chat?id=${encodeURIComponent(id)}`);
+      const body = await apiFetch<{ thread: ThreadDetail }>(
+        `/api/admin/live-chat?id=${encodeURIComponent(id)}&t=${Date.now()}`,
+        { cache: "no-store" }
+      );
       detailIdRef.current = id;
       setDetail(body.thread);
       setError("");
@@ -311,8 +329,31 @@ export function LiveChatManager() {
             ) : filtered.length === 0 ? (
               <div className="p-6 text-center">
                 <MessageSquare size={22} className="mx-auto text-ink-300" />
-                <p className="mt-2 text-[12px] font-semibold text-ink-500">No conversations yet</p>
-                <p className="mt-1 text-[11px] text-ink-400">Chats from the website widget will appear here.</p>
+                {error ? (
+                  <>
+                    <p className="mt-2 text-[12px] font-semibold text-red-600">Couldn&apos;t load conversations</p>
+                    <button
+                      type="button"
+                      onClick={() => void loadList()}
+                      className="mt-2 rounded-lg border border-[#e6eaf0] bg-white px-3 py-1.5 text-[11.5px] font-semibold text-ink-700 transition hover:bg-ink-50"
+                    >
+                      Try again
+                    </button>
+                  </>
+                ) : threads.length === 0 ? (
+                  <>
+                    <p className="mt-2 text-[12px] font-semibold text-ink-500">No conversations yet</p>
+                    <p className="mt-1 text-[11px] leading-relaxed text-ink-400">
+                      Chats from the website widget will appear here. If you just chatted, hard-refresh that tab
+                      (Ctrl+Shift+R) so the newest widget is running.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-2 text-[12px] font-semibold text-ink-500">No chats match this filter</p>
+                    <p className="mt-1 text-[11px] text-ink-400">Try All or clear the search.</p>
+                  </>
+                )}
               </div>
             ) : (
               filtered.map((thread) => (
