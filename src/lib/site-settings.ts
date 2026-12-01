@@ -292,7 +292,7 @@ export const defaultSiteSettings: SiteSettings = {
     enabled: true,
     title: "DigitalMart Assistant",
     welcome:
-      "Hi! I'm the DigitalMart assistant. Ask me about products, prices, stock, delivery charges or order tracking — I'll help you find the right fit.",
+      "Hi! Ask me in English, বাংলা or Banglish — products, prices, stock, delivery charges or order tracking. I'll help you find the right fit.",
   },
   productPage: defaultProductPageSettings,
   popups: {

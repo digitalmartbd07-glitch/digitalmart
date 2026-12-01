@@ -69,6 +69,7 @@ const pageTitles: { match: (pathname: string) => boolean; title: string }[] = [
   { match: (p) => p.startsWith("/admin/speed"), title: "Speed & performance" },
   { match: (p) => p.startsWith("/admin/notifications"), title: "Notifications" },
   { match: (p) => p.startsWith("/admin/live-chat"), title: "Live chat" },
+  { match: (p) => p.startsWith("/admin/chat-settings"), title: "Live chat settings" },
   { match: (p) => p.startsWith("/admin/orders"), title: "Orders" },
   { match: (p) => p.startsWith("/admin/documents"), title: "Order documents" },
   { match: (p) => p.startsWith("/admin/payments"), title: "Payments" },
@@ -149,6 +150,7 @@ const storefrontLinks: NavLink[] = [
   { href: "/admin/header", label: "Header & marquee", icon: PanelTop },
   { href: "/admin/footer", label: "Footer & social", icon: PanelBottom },
   { href: "/admin/navigation", label: "Menu links", icon: Compass },
+  { href: "/admin/chat-settings", label: "Live chat settings", icon: MessageSquare },
   { href: "/admin/settings", label: "Store settings", icon: Settings2 },
   { href: "/admin/account", label: "Account & security", icon: KeyRound },
 ];
