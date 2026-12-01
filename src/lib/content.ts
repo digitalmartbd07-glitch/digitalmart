@@ -173,7 +173,31 @@ export const CATEGORY_DEVICE_OPTIONS: { value: CategoryDevice; label: string }[]
   { value: "mobile", label: "Mobile" },
 ];
 
-export type HomeRow = { id: string; visible: boolean } & (
+/** Viewport classes used by the per-section device switches on the homepage. */
+export type HomeDevice = "desktop" | "laptop" | "notebook" | "tablet" | "phone";
+
+export const HOME_DEVICE_OPTIONS: { value: HomeDevice; label: string; hint: string }[] = [
+  { value: "desktop", label: "Desktop", hint: "1536px and wider" },
+  { value: "laptop", label: "Laptop", hint: "1280–1535px" },
+  { value: "notebook", label: "Notebook", hint: "1024–1279px" },
+  { value: "tablet", label: "Tablet", hint: "768–1023px" },
+  { value: "phone", label: "Phone", hint: "Under 768px" },
+];
+
+/** Class list that hides a section on the devices it was switched off for. */
+export function rowDeviceOffClasses(devices?: Partial<Record<HomeDevice, boolean>>) {
+  if (!devices) return "";
+  return HOME_DEVICE_OPTIONS.filter((option) => devices[option.value] === false)
+    .map((option) => `dm-off-${option.value}`)
+    .join(" ");
+}
+
+export type HomeRow = {
+  id: string;
+  visible: boolean;
+  /** Missing key = shown. False hides the whole section on that viewport class. */
+  devices?: Partial<Record<HomeDevice, boolean>>;
+} & (
   | { type: "hero"; slides: HeroSlideContent[]; sideCards: SideCard[]; slideWidth?: BannerWidth }
   | ({ type: "why"; eyebrow: string; title: string; items: WhyItem[] } & WhyTextStyle)
   | {

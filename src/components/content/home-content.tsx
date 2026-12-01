@@ -32,7 +32,7 @@ import { useContent } from "@/components/content-provider";
 import { useStore } from "@/components/store-provider";
 import { formatBDT, newArrivals, products as storeProducts } from "@/lib/data";
 import type { BuilderItem, HomeRow, HeroSlideContent, SideCard } from "@/lib/content";
-import { bannerWidthPercent } from "@/lib/content";
+import { bannerWidthPercent, rowDeviceOffClasses } from "@/lib/content";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -1009,9 +1009,14 @@ export function HomeContent() {
 
   return (
     <div className="container-page space-y-7 py-4 lg:space-y-9 lg:py-6">
-      {visibleRows.map((row, index) => (
-        <HomeRowView key={row.id} row={row} eager={index === firstProductsRow} />
-      ))}
+      {visibleRows.map((row, index) => {
+        const off = rowDeviceOffClasses(row.devices);
+        return (
+          <div key={row.id} className={off || undefined} data-home-row={row.id}>
+            <HomeRowView row={row} eager={index === firstProductsRow} />
+          </div>
+        );
+      })}
     </div>
   );
 }

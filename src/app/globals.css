@@ -599,6 +599,23 @@ html[data-dm-mouse] .dm-cat-tile:focus-visible .dm-cat-icon {
 @media (max-width: 767.98px) {
   .fc-off-mobile { display: none; }
 }
+
+/* Homepage sections — per-device visibility chosen in the admin. */
+@media (min-width: 1536px) {
+  .dm-off-desktop { display: none; }
+}
+@media (min-width: 1280px) and (max-width: 1535.98px) {
+  .dm-off-laptop { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .dm-off-notebook { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .dm-off-tablet { display: none; }
+}
+@media (max-width: 767.98px) {
+  .dm-off-phone { display: none; }
+}
 @keyframes dm-icon-pulse {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.12); }

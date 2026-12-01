@@ -31,6 +31,7 @@ import {
   BANNER_WIDTHS,
   CATEGORY_DEVICE_OPTIONS,
   DEFAULT_TITLE_FONT_SIZE,
+  HOME_DEVICE_OPTIONS,
   MAX_TITLE_FONT_SIZE,
   MIN_TITLE_FONT_SIZE,
   PRODUCT_MODE_LABELS,
@@ -45,6 +46,7 @@ import {
   type CategoryDevice,
   type HeadingStyle,
   type HeroSlideContent,
+  type HomeDevice,
   type HomeRow,
   type HomeRowType,
   type ProductRowMode,
@@ -996,6 +998,16 @@ export function HomepageBuilder() {
   const toggleRow = (id: string) =>
     editRows((list) => list.map((row) => (row.id === id ? { ...row, visible: !row.visible } : row)));
 
+  const toggleDevice = (id: string, device: HomeDevice) =>
+    editRows((list) =>
+      list.map((row) => {
+        if (row.id !== id) return row;
+        const devices = { ...(row.devices ?? {}) };
+        devices[device] = devices[device] === false;
+        return { ...row, devices } as HomeRow;
+      })
+    );
+
   const deleteRow = (id: string) => editRows((list) => list.filter((row) => row.id !== id));
 
   const duplicateRow = (id: string) => {
@@ -1924,7 +1936,12 @@ export function HomepageBuilder() {
         </div>
       </div>
 
-      <AdminCard title="Homepage rows" description={`${rows.length} rows · ${rows.filter((row) => row.visible).length} visible`}>
+      <AdminCard
+        title="Homepage rows"
+        description={`${rows.length} rows · ${rows.filter((row) => row.visible).length} visible · ${rows.filter((row) =>
+          HOME_DEVICE_OPTIONS.some((device) => row.devices?.[device.value] === false)
+        ).length} device-limited`}
+      >
         {!mounted ? (
           <div className="space-y-2">
             {[0, 1, 2, 3].map((index) => (
@@ -1972,6 +1989,29 @@ export function HomepageBuilder() {
                       <Trash2 size={13} />
                     </button>
                   </div>
+                  <div className="flex w-full flex-wrap items-center gap-1">
+                    <span className="mr-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-ink-400">Show on</span>
+                    {HOME_DEVICE_OPTIONS.map((device) => {
+                      const on = row.devices?.[device.value] !== false;
+                      return (
+                        <button
+                          key={device.value}
+                          type="button"
+                          title={`${device.label} — ${device.hint}`}
+                          aria-pressed={on}
+                          onClick={() => toggleDevice(row.id, device.value)}
+                          className={cn(
+                            "rounded-full border px-2 py-0.5 text-[9.5px] font-semibold transition",
+                            on
+                              ? "border-brand-200 bg-brand-50 text-brand-700 hover:border-brand-300"
+                              : "border-dashed border-ink-300 bg-white text-ink-300 hover:text-ink-500"
+                          )}
+                        >
+                          {device.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
                 {openRow === row.id && <div className="border-t border-ink-100 bg-ink-50/30 p-3">{editor(row)}</div>}
               </div>
@@ -2003,9 +2043,11 @@ export function HomepageBuilder() {
 
       <div className="flex items-start gap-2 rounded-xl border border-ink-100 bg-white px-3.5 py-3 text-[10.5px] leading-relaxed text-ink-500">
         <LayoutTemplate size={14} className="mt-0.5 shrink-0 text-ink-400" />
-        Hidden rows are skipped on the storefront but keep their settings. Hero side cards appear to the right of the
-        hero slider on desktop. Upload any banner size — the admin preview uses “show full image” and the live slide
-        follows the image-fit setting.
+        Hidden rows are skipped on the storefront but keep their settings. Every row also has “Show on” chips —
+        switch a device off to hide that whole section (text, images, video) on those screens: Desktop ≥1536px,
+        Laptop 1280–1535px, Notebook 1024–1279px, Tablet 768–1023px, Phone &lt;768px. Hero side cards appear to the
+        right of the hero slider on desktop. Upload any banner size — the admin preview uses “show full image” and
+        the live slide follows the image-fit setting.
       </div>
 
       {dirty && (
