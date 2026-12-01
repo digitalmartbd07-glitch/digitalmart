@@ -112,6 +112,7 @@ export function NotificationsManager() {
   const [cleaning, setCleaning] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const formSeeded = useRef(false);
+  const autoPruned = useRef(false);
 
   const load = useCallback(async (mode: "all" | "unread" = filter) => {
     setError("");
@@ -156,6 +157,27 @@ export function NotificationsManager() {
     }, 45_000);
     return () => window.clearInterval(timer);
   }, [load, filter]);
+
+  // Old sign-in duplicates from before the 6-hour bundling are cleared once per visit.
+  useEffect(() => {
+    if (autoPruned.current) return;
+    autoPruned.current = true;
+    void (async () => {
+      try {
+        const body = await apiFetch<{ removed: number }>("/api/admin/notifications", {
+          method: "PATCH",
+          body: JSON.stringify({ action: "prune-logins" }),
+        });
+        if (body.removed > 0) {
+          setNotice(`Removed ${body.removed} old duplicate sign-in alert(s).`);
+          await load(filter);
+        }
+      } catch {
+        // Best effort — the manual button below still works.
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
+  }, []);
 
   const markAll = async () => {
     try {
@@ -279,9 +301,21 @@ export function NotificationsManager() {
             same events are emailed to the admin addresses and customers get their own order emails.
           </p>
         </div>
-        <span className="rounded-lg bg-ink-100 px-3 py-2 text-[11px] font-bold text-ink-600">
-          {unread} unread · {total} total
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-lg bg-ink-100 px-3 py-2 text-[11px] font-bold text-ink-600">
+            {unread} unread · {total} total
+          </span>
+          <button
+            type="button"
+            onClick={() => void cleanDuplicates()}
+            disabled={cleaning}
+            title="Keep the newest sign-in alert per account per day and remove older duplicates"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-2 text-[11px] font-semibold text-ink-600 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-40"
+          >
+            {cleaning ? <Loader2 size={12} className="animate-spin" /> : <Eraser size={12} />}
+            Clean duplicates
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -448,16 +482,6 @@ export function NotificationsManager() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-ink-600 transition hover:border-brand-300 disabled:opacity-40"
             >
               <CheckCheck size={12} /> Mark all read
-            </button>
-            <button
-              type="button"
-              onClick={() => void cleanDuplicates()}
-              disabled={cleaning}
-              title="Keep the newest sign-in alert per account per day and remove the older duplicates"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-ink-600 transition hover:border-brand-300 disabled:opacity-40"
-            >
-              {cleaning ? <Loader2 size={12} className="animate-spin" /> : <Eraser size={12} />}
-              Clean duplicates
             </button>
             <button
               type="button"
