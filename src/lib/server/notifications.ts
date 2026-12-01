@@ -216,11 +216,28 @@ export async function deliverNotification(id: string): Promise<void> {
   }
 }
 
+/** One sign-in alert per account per window — repeated logins must not flood the inbox. */
+const LOGIN_ALERT_WINDOW_MS = 6 * 60 * 60 * 1000;
+
 export async function notifyLogin(user: { name: string; email: string; phone: string; role: string }, ip: string) {
+  const message = `${user.email} signed in as ${user.role}.`;
+  try {
+    const db = await getDb();
+    if (db) {
+      const recent = await db.collection<NotificationDoc>(COLLECTIONS.notifications).findOne({
+        type: "login",
+        message,
+        createdAt: { $gt: new Date(Date.now() - LOGIN_ALERT_WINDOW_MS) },
+      });
+      if (recent) return null;
+    }
+  } catch {
+    // Dedupe check failed — fall through and record the alert.
+  }
   return recordNotification({
     type: "login",
     title: `Sign-in: ${user.name || user.email}`,
-    message: `${user.email} signed in as ${user.role}.`,
+    message,
     link: "/admin/customers",
     adminSubject: `[DigitalMart] Sign-in — ${user.name || user.email}`,
     adminHtml: emailLayout({
@@ -708,4 +725,30 @@ export async function unreadNotificationCount(): Promise<number> {
   const db = await getDb();
   if (!db) return 0;
   return db.collection(COLLECTIONS.notifications).countDocuments({ read: false });
+}
+
+/** Keep only the newest sign-in alert per account per Dhaka day; remove the older duplicates. */
+export async function pruneDuplicateLogins(): Promise<number> {
+  const db = await getDb();
+  if (!db) return 0;
+  const collection = db.collection<NotificationDoc>(COLLECTIONS.notifications);
+  const docs = await collection
+    .find({ type: "login" })
+    .sort({ createdAt: -1 })
+    .project({ message: 1, createdAt: 1 })
+    .limit(500)
+    .toArray();
+  const day = (value: Date) => new Date(value).toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
+  const seen = new Set<string>();
+  const remove: ObjectId[] = [];
+  for (const doc of docs) {
+    const key = `${doc.message.toLowerCase()}|${day(new Date(doc.createdAt))}`;
+    if (seen.has(key)) {
+      if (doc._id) remove.push(doc._id);
+    } else {
+      seen.add(key);
+    }
+  }
+  if (remove.length) await collection.deleteMany({ _id: { $in: remove } });
+  return remove.length;
 }

@@ -1,6 +1,12 @@
 import { requireStaff } from "@/lib/server/auth";
 import { getMailSettingsSummary } from "@/lib/server/mailer";
-import { listNotifications, markNotificationsRead, resendNotification, unreadNotificationCount } from "@/lib/server/notifications";
+import {
+  listNotifications,
+  markNotificationsRead,
+  pruneDuplicateLogins,
+  resendNotification,
+  unreadNotificationCount,
+} from "@/lib/server/notifications";
 import { jsonError, jsonOk, readJson } from "@/lib/server/http";
 
 export async function GET(request: Request) {
@@ -42,6 +48,11 @@ export async function PATCH(request: Request) {
       const ok = await resendNotification(String(body.id ?? ""));
       const unread = await unreadNotificationCount();
       return jsonOk({ resent: ok, unread });
+    }
+    if (body.action === "prune-logins") {
+      const removed = await pruneDuplicateLogins();
+      const unread = await unreadNotificationCount();
+      return jsonOk({ removed, unread });
     }
     const updated = await markNotificationsRead({ ids: body.ids, all: Boolean(body.all) });
     const unread = await unreadNotificationCount();

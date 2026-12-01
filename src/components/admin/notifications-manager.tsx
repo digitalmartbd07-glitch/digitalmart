@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CheckCheck, Loader2, Mail, MailWarning, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { Bell, CheckCheck, Eraser, Loader2, Mail, MailWarning, RefreshCw, Send, ShieldCheck } from "lucide-react";
 import { AdminCard } from "./ui";
 import { apiFetch } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -109,6 +109,7 @@ export function NotificationsManager() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [resending, setResending] = useState<string | null>(null);
+  const [cleaning, setCleaning] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const formSeeded = useRef(false);
 
@@ -196,6 +197,25 @@ export function NotificationsManager() {
       setError(cause instanceof Error ? cause.message : "Could not resend this notification.");
     } finally {
       setResending(null);
+    }
+  };
+
+  const cleanDuplicates = async () => {
+    if (!window.confirm("Remove older duplicate sign-in alerts? The newest alert per account per day is kept.")) return;
+    setCleaning(true);
+    setError("");
+    setNotice("");
+    try {
+      const body = await apiFetch<{ removed: number }>("/api/admin/notifications", {
+        method: "PATCH",
+        body: JSON.stringify({ action: "prune-logins" }),
+      });
+      setNotice(body.removed ? `Removed ${body.removed} duplicate sign-in alert(s).` : "No duplicate sign-in alerts found.");
+      await load(filter);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not clean duplicate alerts.");
+    } finally {
+      setCleaning(false);
     }
   };
 
@@ -403,7 +423,7 @@ export function NotificationsManager() {
 
       <AdminCard
         title="Activity feed"
-        description="Newest first. Email status shows whether the admin alert (and customer copy, where applicable) left the server."
+        description="Newest first. Repeat sign-ins from the same account are bundled into one alert per 6 hours. Email status shows whether the admin alert (and customer copy, where applicable) left the server."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex rounded-lg border border-ink-200 bg-white p-0.5">
@@ -428,6 +448,16 @@ export function NotificationsManager() {
               className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-ink-600 transition hover:border-brand-300 disabled:opacity-40"
             >
               <CheckCheck size={12} /> Mark all read
+            </button>
+            <button
+              type="button"
+              onClick={() => void cleanDuplicates()}
+              disabled={cleaning}
+              title="Keep the newest sign-in alert per account per day and remove the older duplicates"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-ink-600 transition hover:border-brand-300 disabled:opacity-40"
+            >
+              {cleaning ? <Loader2 size={12} className="animate-spin" /> : <Eraser size={12} />}
+              Clean duplicates
             </button>
             <button
               type="button"
