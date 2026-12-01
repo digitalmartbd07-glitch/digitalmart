@@ -55,7 +55,7 @@ export default function CheckoutPage() {
     if (checkoutTracked.current || !mounted || cartLines.length === 0) return;
     checkoutTracked.current = true;
     fbTrack("InitiateCheckout", {
-      content_ids: cartLines.map((line) => line.slug),
+      content_ids: cartLines.map((line) => line.product.slug),
       num_items: cartLines.reduce((sum, line) => sum + line.qty, 0),
       value: cartSubtotal,
       currency: "BDT",
