@@ -246,7 +246,7 @@ export const defaultSiteSettings: SiteSettings = {
       "Shop genuine laptops, desktop PCs, monitors, PC components, gaming gear and accessories in Bangladesh. Cash on delivery, bKash and Nagad, nationwide delivery.",
     keywords:
       "laptop price in Bangladesh, gaming laptop BD, desktop PC Bangladesh, monitor price BD, graphics card BD, DigitalMart BD",
-    ogImage: "/images/hero/gaming-hero.png",
+    ogImage: "/images/brand/og-cover.png",
     twitterHandle: "",
     googleVerification: "",
     bingVerification: "",
@@ -368,7 +368,14 @@ export function mergeSettings(stored: Partial<SiteSettings> | null | undefined):
       ...identity,
       banner: { ...defaultSiteSettings.identity.banner, ...(identity?.banner ?? {}) },
     },
-    seo: { ...defaultSiteSettings.seo, ...(stored.seo ?? {}) },
+    seo: {
+      ...defaultSiteSettings.seo,
+      ...(stored.seo ?? {}),
+      // Old default baked into saved docs — upgrade it to the branded share cover.
+      ...(stored.seo?.ogImage === "/images/hero/gaming-hero.png"
+        ? { ogImage: defaultSiteSettings.seo.ogImage }
+        : {}),
+    },
     marquee: {
       ...defaultSiteSettings.marquee,
       ...marquee,

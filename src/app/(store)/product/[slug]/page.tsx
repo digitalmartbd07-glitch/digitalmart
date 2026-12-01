@@ -75,17 +75,27 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const resolved = await resolveProduct(slug);
   if (!resolved) return { title: "Product not found" };
   const { product } = resolved;
+  const rawImage = product.images[0] || "/images/brand/og-cover.png";
+  const image = /^https?:\/\//i.test(rawImage) ? rawImage : `https://digitalmartbd.com${rawImage}`;
+  const description = `${product.short} ${product.warranty}. Buy genuine ${product.name} at ${formatBDT(
+    product.price
+  )} in Bangladesh with cash on delivery.`;
   return {
     title: product.name,
-    description: `${product.short} ${product.warranty}. Buy genuine ${product.name} at ${formatBDT(
-      product.price
-    )} in Bangladesh with cash on delivery.`,
+    description,
     alternates: { canonical: `/product/${product.slug}` },
     openGraph: {
       title: product.name,
-      description: product.short,
-      images: [product.images[0]],
+      description,
+      url: `/product/${product.slug}`,
+      images: [{ url: image, alt: product.name }],
       type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: product.name,
+      description,
+      images: [image],
     },
   };
 }
