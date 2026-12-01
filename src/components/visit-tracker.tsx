@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 
 const SESSION_KEY = "dm_visit_session_v1";
-const PING_MS = 40_000;
+const PING_MS = 90_000;
 
 function sessionId() {
   try {
@@ -49,6 +49,7 @@ export function VisitTracker() {
   useEffect(() => {
     const id = sessionId();
     const ping = () => {
+      if (document.visibilityState !== "visible") return;
       if (window.location.pathname.startsWith("/admin")) return;
       send({ sessionId: id, path: window.location.pathname, ping: true });
     };
