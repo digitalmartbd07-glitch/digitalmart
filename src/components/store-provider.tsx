@@ -12,6 +12,7 @@ import {
 } from "react";
 import { getProduct, products } from "@/lib/data";
 import { fbTrack } from "@/lib/facebook-pixel";
+import { gaTrack } from "@/lib/google-analytics";
 import type { CartLine, PlacedOrder, Product } from "@/lib/types";
 
 type StoreValue = {
@@ -129,6 +130,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         content_type: "product",
         value: product.price * qty,
         currency: "BDT",
+      });
+      gaTrack("add_to_cart", {
+        currency: "BDT",
+        value: product.price * qty,
+        items: [
+          {
+            item_id: slug,
+            item_name: product.name,
+            item_category: product.category,
+            price: product.price,
+            quantity: qty,
+          },
+        ],
       });
     },
     [notify]

@@ -13,6 +13,7 @@ import { apiFetch } from "@/lib/api-client";
 import { brand } from "@/lib/brand";
 import { formatBDT, paymentMethods } from "@/lib/data";
 import { fbTrack } from "@/lib/facebook-pixel";
+import { gaTrack } from "@/lib/google-analytics";
 import { cn } from "@/lib/utils";
 
 type Errors = Partial<Record<"name" | "phone" | "address" | "city" | "trx", string>>;
@@ -59,6 +60,17 @@ export default function CheckoutPage() {
       num_items: cartLines.reduce((sum, line) => sum + line.qty, 0),
       value: cartSubtotal,
       currency: "BDT",
+    });
+    gaTrack("begin_checkout", {
+      currency: "BDT",
+      value: cartSubtotal,
+      items: cartLines.map((line) => ({
+        item_id: line.product.slug,
+        item_name: line.product.name,
+        item_category: line.product.category,
+        price: line.product.price,
+        quantity: line.qty,
+      })),
     });
   }, [mounted, cartLines, cartSubtotal]);
 

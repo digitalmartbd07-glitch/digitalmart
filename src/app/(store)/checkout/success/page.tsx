@@ -9,6 +9,7 @@ import { apiFetch } from "@/lib/api-client";
 import { brand } from "@/lib/brand";
 import { formatBDT } from "@/lib/data";
 import { fbTrack } from "@/lib/facebook-pixel";
+import { gaTrack } from "@/lib/google-analytics";
 import { ORDER_STATUS_LABELS, type ClientOrder } from "@/lib/order-types";
 
 function SuccessContent() {
@@ -38,6 +39,17 @@ function SuccessContent() {
       value: order.total,
       currency: "BDT",
       order_id: order.orderNumber,
+    });
+    gaTrack("purchase", {
+      transaction_id: order.orderNumber,
+      currency: "BDT",
+      value: order.total,
+      items: order.items.map((item) => ({
+        item_id: item.slug,
+        item_name: item.name,
+        price: item.price,
+        quantity: item.qty,
+      })),
     });
   }, [order]);
 

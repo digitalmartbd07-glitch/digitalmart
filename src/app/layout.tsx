@@ -11,6 +11,7 @@ import { IdentityBridge } from "@/components/identity-bridge";
 import { OptimizedImagesBridge } from "@/components/optimized-images-bridge";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { FacebookPixel } from "@/components/facebook-pixel";
+import { GoogleAnalytics } from "@/components/google-analytics";
 import { getCatalogCategories } from "@/lib/server/catalog-store";
 import { getContentState, getSiteSettingsState } from "@/lib/server/content-store";
 import { defaultSiteSettings } from "@/lib/site-settings";
@@ -172,6 +173,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </Suspense>
             <CatalogProvider initialCategories={initialCategories}>
               <FacebookPixel />
+              <GoogleAnalytics />
               <ContentProvider initialState={initialContent ?? undefined}>{children}</ContentProvider>
             </CatalogProvider>
             </SiteSettingsProvider>
