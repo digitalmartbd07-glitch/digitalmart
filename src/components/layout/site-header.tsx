@@ -322,7 +322,6 @@ const quickLinks = [
   { label: "My orders", href: "/account/orders" },
   { label: "Wishlist", href: "/wishlist" },
   { label: "Compare", href: "/compare" },
-  { label: "Admin dashboard", href: "/admin" },
   { label: "Contact us", href: "/contact" },
 ];
 
