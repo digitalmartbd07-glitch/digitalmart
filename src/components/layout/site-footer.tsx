@@ -171,22 +171,22 @@ export function SiteFooter() {
                   <span className="h-3 w-[3px] rounded-full bg-[#ef4a23]" />
                   Membership
                 </h3>
-                <div className="mt-4 grid max-w-[260px] grid-cols-2 gap-2.5">
+                <div className="mt-4 flex flex-wrap items-center gap-2">
                   {membership.map((item) => {
                     const tile = (
-                      <span className="flex aspect-square w-full items-center justify-center rounded-xl bg-white p-3 shadow-[0_8px_20px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/60 transition-transform duration-200 group-hover:scale-[1.04]">
+                      <span className="flex h-[68px] w-[68px] items-center justify-center rounded-lg bg-white p-1.5 shadow-[0_6px_16px_-12px_rgba(0,0,0,0.85)] transition-transform duration-200 group-hover:scale-105">
                         {item.image ? (
                           <Image
                             src={item.image}
                             alt={item.label}
-                            width={200}
-                            height={200}
+                            width={128}
+                            height={128}
                             unoptimized
-                            sizes="120px"
+                            sizes="68px"
                             className="h-full w-full object-contain"
                           />
                         ) : (
-                          <span className="text-[15px] font-extrabold tracking-wide text-brand-800">
+                          <span className="text-[13px] font-extrabold tracking-wide text-brand-800">
                             {item.label}
                           </span>
                         )}
@@ -200,7 +200,7 @@ export function SiteFooter() {
                         rel="noreferrer"
                         title={item.label}
                         aria-label={item.label}
-                        className="group block transition hover:-translate-y-0.5 hover:opacity-90"
+                        className="group block shrink-0 transition hover:-translate-y-0.5 hover:opacity-90"
                       >
                         {tile}
                       </a>
