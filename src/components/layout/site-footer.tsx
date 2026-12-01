@@ -171,22 +171,22 @@ export function SiteFooter() {
                   <span className="h-3 w-[3px] rounded-full bg-[#ef4a23]" />
                   Membership
                 </h3>
-                <div className="mt-4 flex flex-wrap items-center gap-2">
+                <div className="mt-4 flex flex-wrap items-center gap-1.5">
                   {membership.map((item) => {
                     const tile = (
-                      <span className="flex h-[68px] w-[68px] items-center justify-center rounded-lg bg-white p-1.5 shadow-[0_6px_16px_-12px_rgba(0,0,0,0.85)] transition-transform duration-200 group-hover:scale-105">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-md bg-white p-1 shadow-[0_4px_12px_-10px_rgba(0,0,0,0.85)] transition-transform duration-200 group-hover:scale-105">
                         {item.image ? (
                           <Image
                             src={item.image}
                             alt={item.label}
-                            width={128}
-                            height={128}
+                            width={96}
+                            height={96}
                             unoptimized
-                            sizes="68px"
+                            sizes="44px"
                             className="h-full w-full object-contain"
                           />
                         ) : (
-                          <span className="text-[13px] font-extrabold tracking-wide text-brand-800">
+                          <span className="text-[10.5px] font-extrabold tracking-wide text-brand-800">
                             {item.label}
                           </span>
                         )}
