@@ -25,7 +25,7 @@ export function SectionHeading({
   align?: HeadingAlign;
   color?: string;
   underline?: boolean;
-  /** Title size in px; homepage titles stay at 50px or larger on tablet and desktop. */
+  /** Title size in px; applied exactly on every screen size. */
   fontSize?: number;
   className?: string;
 }) {
@@ -36,7 +36,7 @@ export function SectionHeading({
     titleColor || fontSize
       ? {
           ...(titleColor ? { color: titleColor } : {}),
-          ...(fontSize ? { fontSize: `clamp(30px, 6.5vw, ${fontSize}px)`, lineHeight: 1.05 } : {}),
+          ...(fontSize ? { fontSize: `${fontSize}px`, lineHeight: 1.05 } : {}),
         }
       : undefined;
 

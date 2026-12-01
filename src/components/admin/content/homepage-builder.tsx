@@ -30,6 +30,7 @@ import { uploadImageFile, uploadMediaFile } from "@/lib/image";
 import {
   BANNER_WIDTHS,
   CATEGORY_DEVICE_OPTIONS,
+  DEFAULT_TITLE_FONT_SIZE,
   MAX_TITLE_FONT_SIZE,
   MIN_TITLE_FONT_SIZE,
   PRODUCT_MODE_LABELS,
@@ -149,15 +150,15 @@ function TitleSizeInput({
   value?: number;
   onChange: (fontSize: number) => void;
 }) {
-  const [draft, setDraft] = useState(String(value ?? MIN_TITLE_FONT_SIZE));
+  const [draft, setDraft] = useState(String(value ?? DEFAULT_TITLE_FONT_SIZE));
 
   useEffect(() => {
-    setDraft(String(value ?? MIN_TITLE_FONT_SIZE));
+    setDraft(String(value ?? DEFAULT_TITLE_FONT_SIZE));
   }, [value]);
 
   const commit = () => {
     const parsed = Number(draft.replace(/[^\d]/g, ""));
-    const next = clampTitleFontSize(parsed || MIN_TITLE_FONT_SIZE);
+    const next = clampTitleFontSize(parsed || DEFAULT_TITLE_FONT_SIZE);
     onChange(next);
     setDraft(String(next));
   };
@@ -175,7 +176,7 @@ function TitleSizeInput({
         onKeyDown={(event) => {
           if (event.key === "Enter") commit();
         }}
-        aria-label="Title font size in pixels, 50 minimum"
+        aria-label="Title font size in pixels"
         className="field h-7 w-16 py-0 text-[11px]"
       />
       px
@@ -343,8 +344,8 @@ function HeadingStyleControls({
         )}
       </div>
       <p className="mt-1 text-[10px] text-ink-400">
-        Applies to the title text and underline. Title size is 50px minimum and shows at the full size on tablet and
-        desktop; leave the colour empty for the theme default.
+        Applies to the title text and underline. Any size from {MIN_TITLE_FONT_SIZE}px to {MAX_TITLE_FONT_SIZE}px,
+        applied exactly on phone, tablet and desktop; leave the colour empty for the theme default.
       </p>
     </div>
   );
@@ -1574,7 +1575,7 @@ export function HomepageBuilder() {
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
-                  Headline size · {row.fontSize}px (50 minimum)
+                  Headline size · {row.fontSize}px ({MIN_TITLE_FONT_SIZE}–{MAX_TITLE_FONT_SIZE})
                 </span>
                 <input
                   type="range"
@@ -1587,7 +1588,7 @@ export function HomepageBuilder() {
                   className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600"
                 />
                 <span className="mt-1 block text-[10px] text-ink-400">
-                  Shows at the full size on tablet and desktop; phones scale down automatically.
+                  Applied exactly on phone, tablet and desktop.
                 </span>
               </label>
               {row.layout === "full" && (

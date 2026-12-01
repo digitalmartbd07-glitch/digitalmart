@@ -86,15 +86,16 @@ export type HeadingStyle = {
   /** Any hex colour; empty keeps the theme colour. */
   color?: string;
   underline?: boolean;
-  /** Section title size in px. Homepage titles are at least 50px. */
+  /** Section title size in px. Applied exactly on every screen size. */
   fontSize?: number;
 };
 
-export const MIN_TITLE_FONT_SIZE = 50;
-export const MAX_TITLE_FONT_SIZE = 160;
+export const MIN_TITLE_FONT_SIZE = 16;
+export const MAX_TITLE_FONT_SIZE = 200;
+export const DEFAULT_TITLE_FONT_SIZE = 50;
 
 export function clampTitleFontSize(value: number) {
-  if (!Number.isFinite(value)) return MIN_TITLE_FONT_SIZE;
+  if (!Number.isFinite(value)) return DEFAULT_TITLE_FONT_SIZE;
   return Math.min(MAX_TITLE_FONT_SIZE, Math.max(MIN_TITLE_FONT_SIZE, Math.round(value)));
 }
 
@@ -437,7 +438,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         font: "display",
         titleSize: "md",
         eyebrowSize: "md",
-        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+        heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
       };
     case "categories":
       return {
@@ -449,7 +450,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         description: "",
         categorySlugs: [],
         categoryDevices: {},
-        heading: { align: "center", fontSize: MIN_TITLE_FONT_SIZE },
+        heading: { align: "center", fontSize: DEFAULT_TITLE_FONT_SIZE },
       };
     case "products":
       return {
@@ -464,7 +465,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         limit: 10,
         href: "/products",
         linkLabel: "View all",
-        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+        heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
       };
     case "banner":
       return { id, visible: true, type, image: "", link: "/products", eyebrow: "", caption: "", height: 220, fit: "cover", imageOpacity: 100 };
@@ -500,7 +501,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         limit: 10,
         href: "/products",
         linkLabel: "View all",
-        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+        heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
       };
     case "builders":
       return {
@@ -511,7 +512,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         title: "Built for the way you work and play",
         description: "",
         items: [],
-        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+        heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
       };
     case "brands":
       return {
@@ -522,7 +523,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         title: "Shop trusted brands",
         description: "",
         brandSlugs: [],
-        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+        heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
       };
   }
 }
@@ -588,7 +589,7 @@ export function seedContent(): ContentState {
     eyebrow: "Why DigitalMart BD",
     title: "Built for buyers who check the details",
     align: "left",
-    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+    heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
     font: "display",
     titleSize: "md",
     eyebrowSize: "md",
@@ -640,7 +641,7 @@ export function seedContent(): ContentState {
     limit: 10,
     href: "/products?sort=newest",
     linkLabel: "View all",
-    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+    heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
   };
 
   const categoriesRow: HomeRow = {
@@ -651,7 +652,7 @@ export function seedContent(): ContentState {
     title: "Featured Category",
     description: "Get Your Desired Product from Featured Category!",
     categorySlugs: [],
-    heading: { align: "center", fontSize: MIN_TITLE_FONT_SIZE },
+    heading: { align: "center", fontSize: DEFAULT_TITLE_FONT_SIZE },
   };
 
   const dealBanner: HomeRow = {
@@ -673,7 +674,7 @@ export function seedContent(): ContentState {
     eyebrow: "Custom builders",
     title: "Built for the way you work and play",
     description: "Pick a starting point, tell us the budget and our team assembles, stress-tests and delivers it ready to run.",
-    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+    heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
     items: [
       {
         id: "builder-gaming",
@@ -723,7 +724,7 @@ export function seedContent(): ContentState {
     limit: 10,
     href: "/products?sort=popular",
     linkLabel: "View all",
-    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+    heading: { align: "left", fontSize: DEFAULT_TITLE_FONT_SIZE },
   };
 
   const brandsRow: HomeRow = {
@@ -1113,10 +1114,10 @@ export function normalizeContent(parsed: Partial<ContentState>): ContentState {
   if (!migrations.includes("section-title-50-v1")) {
     rows = rows.map((row) => {
       if (row.type === "why") {
-        return { ...row, heading: { ...row.heading, fontSize: row.heading?.fontSize ?? MIN_TITLE_FONT_SIZE } };
+        return { ...row, heading: { ...row.heading, fontSize: row.heading?.fontSize ?? DEFAULT_TITLE_FONT_SIZE } };
       }
       if (row.type === "categories" || row.type === "products" || row.type === "builders" || row.type === "brands" || row.type === "slider") {
-        return { ...row, heading: { ...row.heading, fontSize: row.heading?.fontSize ?? MIN_TITLE_FONT_SIZE } };
+        return { ...row, heading: { ...row.heading, fontSize: row.heading?.fontSize ?? DEFAULT_TITLE_FONT_SIZE } };
       }
       return row;
     });

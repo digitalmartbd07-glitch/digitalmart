@@ -454,7 +454,7 @@ function WhyBlock({ row }: { row: WhyRow }) {
         <h2
           style={{
             ...(color ? { color } : {}),
-            ...(fontSize ? { fontSize: `clamp(30px, 6.5vw, ${fontSize}px)`, lineHeight: 1.05 } : {}),
+            ...(fontSize ? { fontSize: `${fontSize}px`, lineHeight: 1.05 } : {}),
           }}
           className={cn(
             "font-extrabold tracking-tight text-ink-900",
@@ -754,7 +754,7 @@ function PromoBlock({ row }: { row: PromoRow }) {
   const image = row.image || product?.images[0] || "";
   const href = row.href || (product ? `/product/${product.slug}` : "/products");
   const fontSize = row.fontSize || 52;
-  const titleStyle = { fontSize: `clamp(30px, 6.5vw, ${fontSize}px)`, lineHeight: 1.03 };
+  const titleStyle = { fontSize: `${fontSize}px`, lineHeight: 1.03 };
   const dark = row.theme !== "light";
   const inStock = product ? product.stock > 0 : false;
 
