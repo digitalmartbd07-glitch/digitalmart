@@ -39,6 +39,7 @@ export type CatalogCategory = {
 export type FilterAttribute = {
   id: string;
   name: string;
+  description?: string;
   values: string[];
 };
 

@@ -472,6 +472,19 @@ export function OrdersManager() {
                             {saving === order.orderNumber ? <Loader2 size={13} className="animate-spin" /> : null}
                             {saving === order.orderNumber ? "Saving…" : "Save changes"}
                           </button>
+                          <button
+                            type="button"
+                            disabled={deleting === order.orderNumber}
+                            onClick={() => void remove(order)}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-[11.5px] font-bold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {deleting === order.orderNumber ? (
+                              <Loader2 size={13} className="animate-spin" />
+                            ) : (
+                              <Trash2 size={13} />
+                            )}
+                            {deleting === order.orderNumber ? "Deleting…" : "Delete order"}
+                          </button>
                           {order.payment.trxId && (
                             <p className="text-[10.5px] text-ink-400">
                               Customer TrxID: <strong className="text-ink-600">{order.payment.trxId}</strong>

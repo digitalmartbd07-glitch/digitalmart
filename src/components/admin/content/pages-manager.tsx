@@ -75,18 +75,24 @@ export function PagesManager() {
         <button type="button" aria-label={`Edit ${page.title}`} onClick={() => setDraft(page)} className="grid h-8 w-8 place-items-center rounded-lg text-ink-500 hover:bg-ink-100">
           <Pencil size={14} />
         </button>
-        {!builtIn && (
-          <button
-            type="button"
-            aria-label={`Delete ${page.title}`}
-            onClick={() => {
-              if (window.confirm(`Delete “${page.title}”?`)) deletePage(page.id);
-            }}
-            className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600"
-          >
-            <Trash2 size={14} />
-          </button>
-        )}
+        <button
+          type="button"
+          aria-label={`Delete ${page.title}`}
+          onClick={() => {
+            if (
+              window.confirm(
+                builtIn
+                  ? `Remove “${page.title}” from the pages list? The website route ${url} stays live with its default content.`
+                  : `Delete “${page.title}”?`
+              )
+            ) {
+              deletePage(page.id);
+            }
+          }}
+          className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600"
+        >
+          <Trash2 size={14} />
+        </button>
       </div>
     );
   };

@@ -305,6 +305,19 @@ export function OffersManager() {
                     <span className="text-[10px] text-ink-400">No coupon code</span>
                   )}
                   <div className="flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => saveOffer({ ...offer, active: !offer.active })}
+                      aria-label={offer.active ? `Deactivate ${offer.title}` : `Activate ${offer.title}`}
+                      className={cn(
+                        "mr-1 rounded-md border px-2 py-1 text-[9.5px] font-bold uppercase tracking-wide transition",
+                        offer.active
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                          : "border-ink-200 bg-white text-ink-400 hover:border-brand-300 hover:text-brand-700"
+                      )}
+                    >
+                      {offer.active ? "Active" : "Inactive"}
+                    </button>
                     <button type="button" aria-label={`Duplicate ${offer.title}`} onClick={() => openDuplicate(offer)} className="grid h-8 w-8 place-items-center rounded-lg text-ink-500 hover:bg-ink-100">
                       <Copy size={14} />
                     </button>

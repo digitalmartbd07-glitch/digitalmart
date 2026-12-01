@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { useContent } from "@/components/content-provider";
 import { contentId, nextOrder, type TeamMember } from "@/lib/content";
 import { AdminCard, AdminInput } from "../ui";
@@ -21,6 +21,15 @@ export function TeamManager() {
     }
     saveTeamMember(draft);
     setDraft(null);
+  };
+
+  const duplicate = (member: TeamMember) => {
+    saveTeamMember({
+      ...member,
+      id: contentId("team"),
+      name: `${member.name} (copy)`.trim(),
+      order: nextOrder(team),
+    });
   };
 
   return (
@@ -118,6 +127,9 @@ export function TeamManager() {
                   </button>
                   <button type="button" aria-label={`Move ${member.name} down`} disabled={index === ordered.length - 1} onClick={() => moveTeamMember(member.id, 1)} className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 hover:bg-ink-100 disabled:opacity-30 disabled:hover:bg-transparent">
                     <ArrowDown size={13} />
+                  </button>
+                  <button type="button" aria-label={`Duplicate ${member.name}`} onClick={() => duplicate(member)} className="grid h-8 w-8 place-items-center rounded-lg text-ink-500 hover:bg-ink-100">
+                    <Copy size={14} />
                   </button>
                   <button type="button" aria-label={`Edit ${member.name}`} onClick={() => setDraft(member)} className="grid h-8 w-8 place-items-center rounded-lg text-ink-500 hover:bg-ink-100">
                     <Pencil size={14} />
