@@ -18,7 +18,8 @@ export type NotificationType =
   | "review"
   | "question"
   | "contact"
-  | "password-reset";
+  | "password-reset"
+  | "security";
 
 export type NotificationEmailState = {
   status: "pending" | "sent" | "failed" | "pending_config" | "none";
@@ -237,8 +238,40 @@ export async function notifyLogin(user: { name: string; email: string; phone: st
   });
 }
 
-export async function notifyRegistration(user: { name: string; email: string; phone: string }) {
-  return recordNotification({
+export async function notifySecurityAlert(input: {
+  title: string;
+  intro: string;
+  ip: string;
+  email?: string;
+  location?: string;
+  failures: number;
+  action: string;
+}) {
+  const id = await recordNotification({
+    type: "security",
+    title: input.title,
+    message: `${input.intro} IP ${input.ip} · ${input.failures} failed attempts · ${input.action}.`,
+    link: "/admin/security",
+    adminSubject: `[DigitalMart] Security alert — ${input.title}`,
+    adminHtml: emailLayout({
+      heading: input.title,
+      intro: input.intro,
+      rows: [
+        ["IP address", input.ip],
+        ["Location", input.location || "Unknown"],
+        ["Email tried", input.email || "—"],
+        ["Failed attempts (last 15 min)", String(input.failures)],
+        ["Action taken", input.action],
+        ["Time", dhakaTime()],
+      ],
+      footerNote: "Review recent events and blocked IPs in admin → Security.",
+    }),
+  });
+  if (id) await deliverNotification(id);
+  return id;
+}
+
+export async function notifyRegistration(user: { name: string; email: string; phone: string }) {  return recordNotification({
     type: "register",
     title: `New account: ${user.name}`,
     message: `${user.email} created a new customer account.`,

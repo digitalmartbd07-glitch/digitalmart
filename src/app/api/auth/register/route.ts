@@ -1,14 +1,18 @@
 import { COLLECTIONS, getDb } from "@/lib/server/db";
 import { after } from "next/server";
 import { deliverNotification, notifyRegistration } from "@/lib/server/notifications";
-import { createSession, hashPassword, toSessionUser, type UserDoc } from "@/lib/server/auth";
+import { createSession, hashPassword, throttleLogin, toSessionUser, type UserDoc } from "@/lib/server/auth";
 import { ApiError, BD_PHONE_PATTERN, EMAIL_PATTERN, cleanString, jsonError, jsonOk, readJson } from "@/lib/server/http";
 import { clientMeta } from "@/lib/server/visits";
-import { recordSecurityEvent } from "@/lib/server/security";
+import { isIpBlocked, recordSecurityEvent } from "@/lib/server/security";
 import { membershipFor } from "@/lib/tiers";
 
 export async function POST(request: Request) {
   try {
+    const meta = clientMeta(request.headers);
+    const ip = meta.ip || "local";
+    if (await isIpBlocked(ip)) throw new ApiError(403, "This network has been blocked. Please contact support.");
+    throttleLogin(`register:${ip}`, 5, 60 * 60 * 1000);
     const body = await readJson<{ name?: string; email?: string; phone?: string; password?: string }>(request);
     const name = cleanString(body.name, 120);
     const email = cleanString(body.email, 160).toLowerCase();

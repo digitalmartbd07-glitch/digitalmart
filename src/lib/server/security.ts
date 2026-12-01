@@ -1,5 +1,6 @@
 import type { ObjectId } from "mongodb";
 import { COLLECTIONS, getDb } from "@/lib/server/db";
+import { notifySecurityAlert } from "@/lib/server/notifications";
 import { bucketKey, bucketLabel, resolveGeo, type ClientMeta, type VisitGranularity } from "@/lib/server/visits";
 
 export type SecurityEventType =
@@ -101,6 +102,78 @@ export async function unblockIp(ip: string): Promise<void> {
 }
 
 export type BlockedIp = { ip: string; reason: string; blockedBy: string; at: string };
+
+export async function countRecentFailures(ip: string, windowMinutes = 15): Promise<number> {
+  if (!ip || ip === "local" || ip === "unknown") return 0;
+  const db = await getDb();
+  if (!db) return 0;
+  return db.collection<SecurityDoc>(COLLECTIONS.security).countDocuments({
+    ip,
+    type: { $in: ["login-failed", "throttled", "login-blocked"] as SecurityEventType[] },
+    createdAt: { $gte: new Date(Date.now() - windowMinutes * 60_000) },
+  });
+}
+
+const ALERT_COOLDOWN_MS = 30 * 60 * 1000;
+
+declare global {
+  var dmSecurityAlerts: Map<string, number> | undefined;
+}
+
+function alertDue(key: string): boolean {
+  if (!global.dmSecurityAlerts) global.dmSecurityAlerts = new Map();
+  const now = Date.now();
+  const last = global.dmSecurityAlerts.get(key) ?? 0;
+  if (now - last < ALERT_COOLDOWN_MS) return false;
+  global.dmSecurityAlerts.set(key, now);
+  return true;
+}
+
+const AUTO_BLOCK_AFTER = 15;
+const WARN_AFTER = 6;
+
+/* Runs after a failed/throttled sign-in: warns the owner by email and auto-blocks
+   an IP that keeps hammering the login form. */
+export async function respondToSignInAbuse(input: {
+  ip: string;
+  meta: ClientMeta;
+  email: string;
+}): Promise<void> {
+  const { ip, meta, email } = input;
+  if (!ip || ip === "local" || ip === "unknown") return;
+  const failures = await countRecentFailures(ip, 15);
+  if (failures < WARN_AFTER) return;
+  const geo = await resolveGeo(meta);
+  const location = [geo.city, geo.country].filter(Boolean).join(", ");
+
+  if (failures >= AUTO_BLOCK_AFTER && IP_PATTERN.test(ip) && !(await isIpBlocked(ip))) {
+    await blockIp(ip, `Auto-blocked after ${failures} failed sign-ins in 15 min`, "auto-security");
+    if (alertDue(`block:${ip}`)) {
+      await notifySecurityAlert({
+        title: "IP auto-blocked after repeated failed sign-ins",
+        intro: "The sign-in form was hit repeatedly from one address and that address has now been blocked automatically.",
+        ip,
+        email,
+        location,
+        failures,
+        action: "IP blocked — future requests from this address are refused",
+      });
+    }
+    return;
+  }
+
+  if (alertDue(`warn:${ip}`)) {
+    await notifySecurityAlert({
+      title: "Repeated failed sign-ins detected",
+      intro: "Someone keeps trying to sign in with wrong passwords. If this continues the address will be blocked automatically.",
+      ip,
+      email,
+      location,
+      failures,
+      action: "Monitoring — will auto-block at 15 failures",
+    });
+  }
+}
 
 export async function listBlockedIps(): Promise<BlockedIp[]> {
   const db = await getDb();

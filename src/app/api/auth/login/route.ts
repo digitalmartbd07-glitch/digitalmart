@@ -12,7 +12,7 @@ import {
 import { ApiError, cleanString, jsonError, jsonOk, readJson } from "@/lib/server/http";
 import { membershipForUser } from "@/lib/server/membership";
 import { clientMeta } from "@/lib/server/visits";
-import { isIpBlocked, recordSecurityEvent } from "@/lib/server/security";
+import { isIpBlocked, recordSecurityEvent, respondToSignInAbuse } from "@/lib/server/security";
 
 export async function POST(request: Request) {
   try {
@@ -32,7 +32,10 @@ export async function POST(request: Request) {
     try {
       throttleLogin(`${ip}:${identifier}`);
     } catch (throttleError) {
-      after(() => recordSecurityEvent({ type: "throttled", meta, email: identifier, path: "/api/auth/login" }));
+      after(() => {
+        recordSecurityEvent({ type: "throttled", meta, email: identifier, path: "/api/auth/login" });
+        respondToSignInAbuse({ ip, meta, email: identifier });
+      });
       throw throttleError;
     }
 
@@ -46,7 +49,10 @@ export async function POST(request: Request) {
       (phone.length >= 11 ? await users.findOne({ phone }) : null);
 
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      after(() => recordSecurityEvent({ type: "login-failed", meta, email: identifier, path: "/api/auth/login" }));
+      after(() => {
+        recordSecurityEvent({ type: "login-failed", meta, email: identifier, path: "/api/auth/login" });
+        respondToSignInAbuse({ ip, meta, email: identifier });
+      });
       throw new ApiError(401, "Incorrect email or password. Please try again.");
     }
     if (user.status !== "active") {

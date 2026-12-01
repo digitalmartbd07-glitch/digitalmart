@@ -15,7 +15,8 @@ type NotificationType =
   | "review"
   | "question"
   | "contact"
-  | "password-reset";
+  | "password-reset"
+  | "security";
 
 type NotificationItem = {
   id: string;
@@ -52,6 +53,7 @@ const TYPE_LABELS: Record<NotificationType, string> = {
   question: "Question",
   contact: "Enquiry",
   "password-reset": "Password reset",
+  security: "Security alert",
 };
 
 const TYPE_TONES: Record<NotificationType, string> = {
@@ -63,6 +65,7 @@ const TYPE_TONES: Record<NotificationType, string> = {
   question: "bg-violet-50 text-violet-700 ring-violet-200",
   contact: "bg-rose-50 text-rose-700 ring-rose-200",
   "password-reset": "bg-violet-50 text-violet-700 ring-violet-200",
+  security: "bg-red-50 text-red-700 ring-red-200",
 };
 
 const MAIL_STATE: Record<MailState, { label: string; tone: string }> = {
