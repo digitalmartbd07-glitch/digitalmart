@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, ImageIcon, Link2, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ArrowDown, ArrowUp, Copy, Eye, EyeOff, ImageIcon, Link2, Loader2, Trash2, Upload } from "lucide-react";
 import type {
   FooterColumn,
   FooterSettings,
@@ -12,6 +13,7 @@ import type {
 import { AdminCard, AdminInput, AddRowButton, IconButton, StageControls } from "./ui";
 import { duplicateItem, LinkListEditor, makeId, moveItem } from "./link-list-editor";
 import { useStagedSettings } from "./use-staged-settings";
+import { uploadImageFile } from "@/lib/image";
 import { cn } from "@/lib/utils";
 
 const socialOptions: { value: SocialIcon; label: string }[] = [
@@ -42,6 +44,19 @@ export function FooterEditor() {
     setFooter({
       membership: footer.membership.map((item) => (item.id === id ? { ...item, ...patch } : item)),
     });
+  };
+
+  const [logoBusy, setLogoBusy] = useState("");
+
+  const uploadLogo = async (id: string, file: File | undefined) => {
+    if (!file) return;
+    setLogoBusy(id);
+    try {
+      const url = await uploadImageFile(file, 600);
+      updateMembership(id, { image: url });
+    } finally {
+      setLogoBusy("");
+    }
   };
 
   const updateSocial = (id: string, patch: Partial<SocialLink>) => {
@@ -202,7 +217,7 @@ export function FooterEditor() {
       <div className="grid gap-5 lg:grid-cols-2">
         <AdminCard
           title="Membership logos"
-          description="BCS, ECS, C-Cab, Swicta and any other partner. Leave the image empty to show the name as a badge."
+          description="BCS, ECS, C-Cab, Swicta and any other partner. Upload a logo (PNG/JPG) or paste an image URL; leave it empty to show the name as a badge."
         >
           <div className="space-y-2.5">
             {footer.membership.map((item, index) => (
@@ -266,19 +281,50 @@ export function FooterEditor() {
                   </IconButton>
                 </div>
                 <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
-                  <label className="relative block">
-                    <ImageIcon
-                      size={13}
-                      className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400"
-                    />
-                    <input
-                      value={item.image}
-                      onChange={(event) => updateMembership(item.id, { image: event.target.value })}
-                      placeholder="/images/membership/bcs.png"
-                      aria-label={`${item.label || "Membership"} image URL`}
-                      className="field h-9 w-full min-w-0 py-0 pl-8 text-[12px]"
-                    />
-                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg border border-ink-100 bg-white">
+                      {item.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- admin-supplied logo preview
+                        <img src={item.image} alt={item.label || "Membership logo"} className="h-full w-full object-contain p-1" />
+                      ) : (
+                        <ImageIcon size={13} className="text-ink-300" />
+                      )}
+                    </span>
+                    <label className="relative block min-w-0 flex-1">
+                      <ImageIcon
+                        size={13}
+                        className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400"
+                      />
+                      <input
+                        value={item.image}
+                        onChange={(event) => updateMembership(item.id, { image: event.target.value })}
+                        placeholder="/images/membership/bcs.png"
+                        aria-label={`${item.label || "Membership"} image URL`}
+                        className="field h-9 w-full min-w-0 py-0 pl-8 text-[12px]"
+                      />
+                    </label>
+                    <label
+                      className={cn(
+                        "flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition",
+                        logoBusy === item.id
+                          ? "cursor-wait border-brand-200 bg-brand-50 text-brand-700"
+                          : "border-ink-200 bg-white text-ink-600 hover:border-brand-300 hover:text-brand-700"
+                      )}
+                    >
+                      {logoBusy === item.id ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
+                      {logoBusy === item.id ? "Uploading" : "Upload"}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        disabled={logoBusy === item.id}
+                        onChange={(event) => {
+                          void uploadLogo(item.id, event.target.files?.[0]);
+                          event.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
                   <label className="relative block">
                     <Link2
                       size={13}
