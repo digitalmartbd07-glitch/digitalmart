@@ -15,6 +15,7 @@ export const COLLECTIONS = {
   visits: "visits",
   security: "security_events",
   blockedIps: "blocked_ips",
+  liveChat: "chat_threads",
 } as const;
 
 declare global {
@@ -43,6 +44,9 @@ async function ensureIndexes(db: Db) {
     db.collection(COLLECTIONS.security).createIndex({ createdAt: -1 }),
     db.collection(COLLECTIONS.security).createIndex({ ip: 1, type: 1, createdAt: -1 }),
     db.collection(COLLECTIONS.blockedIps).createIndex({ ip: 1 }, { unique: true }),
+    db.collection(COLLECTIONS.liveChat).createIndex({ visitorId: 1 }, { unique: true }),
+    db.collection(COLLECTIONS.liveChat).createIndex({ lastMessageAt: -1 }),
+    db.collection(COLLECTIONS.liveChat).createIndex({ unreadForAdmin: 1, lastMessageAt: -1 }),
   ]);
 }
 

@@ -68,6 +68,7 @@ const pageTitles: { match: (pathname: string) => boolean; title: string }[] = [
   { match: (p) => p.startsWith("/admin/security"), title: "Security" },
   { match: (p) => p.startsWith("/admin/speed"), title: "Speed & performance" },
   { match: (p) => p.startsWith("/admin/notifications"), title: "Notifications" },
+  { match: (p) => p.startsWith("/admin/live-chat"), title: "Live chat" },
   { match: (p) => p.startsWith("/admin/orders"), title: "Orders" },
   { match: (p) => p.startsWith("/admin/documents"), title: "Order documents" },
   { match: (p) => p.startsWith("/admin/payments"), title: "Payments" },
@@ -100,6 +101,7 @@ const pageTitles: { match: (pathname: string) => boolean; title: string }[] = [
 
 const mainLinks: NavLink[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/admin/live-chat", label: "Live chat", icon: MessageSquare },
   { href: "/admin/notifications", label: "Notifications", icon: Bell },
   { href: "/admin/analytics", label: "Analytics", icon: LineChart },
   { href: "/admin/visitors", label: "Visitors", icon: Users },

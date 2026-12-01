@@ -1,13 +1,24 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { MessageCircle, RefreshCw, Send, Sparkles, X } from "lucide-react";
+import { Headset, MessageCircle, RefreshCw, Send, Sparkles, X } from "lucide-react";
 import { useSiteSettings } from "@/components/site-settings-provider";
 import { brand } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
-type ChatEntry = { id: string; role: "user" | "assistant"; content: string; error?: boolean };
+type ChatRole = "user" | "assistant" | "admin";
+type ChatEntry = { id: string; role: ChatRole; content: string; error?: boolean };
+
+type ServerThread = {
+  visitorId: string;
+  status: "open" | "closed";
+  unreadForVisitor: number;
+  messages: { id: string; role: ChatRole; content: string; at: string }[];
+};
+
+const VISITOR_KEY = "dm_chat_visitor_v1";
+const VISITOR_PATTERN = /^[a-zA-Z0-9_-]{6,64}$/;
 
 const quickPrompts = [
   "Delivery charges",
@@ -18,6 +29,14 @@ const quickPrompts = [
 ];
 
 const newId = () => `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+const newVisitorId = () =>
+  `vc-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.slice(0, 40);
+
+const toEntry = (message: { id: string; role: ChatRole; content: string }): ChatEntry => ({
+  id: message.id,
+  role: message.role,
+  content: message.content,
+});
 
 function MessageBody({ text }: { text: string }) {
   return (
@@ -62,19 +81,82 @@ function MessageBody({ text }: { text: string }) {
 export function ChatWidget() {
   const { settings } = useSiteSettings();
   const chat = settings.chat;
+  const welcomeText =
+    chat.welcome.trim() || `Hi! I'm the ${brand.name} assistant. Ask me about products, prices, delivery or order tracking.`;
   const [open, setOpen] = useState(false);
   const [seen, setSeen] = useState(false);
+  const [visitorId, setVisitorId] = useState(() => {
+    if (typeof window === "undefined") return "";
+    let id = "";
+    try {
+      id = window.localStorage.getItem(VISITOR_KEY) ?? "";
+    } catch {
+      id = "";
+    }
+    if (VISITOR_PATTERN.test(id)) return id;
+    id = newVisitorId();
+    try {
+      window.localStorage.setItem(VISITOR_KEY, id);
+    } catch {
+      /* storage unavailable — keep the in-memory id */
+    }
+    return id;
+  });
   const [messages, setMessages] = useState<ChatEntry[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [unreadSupport, setUnreadSupport] = useState(0);
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const sendingRef = useRef(false);
 
-  const welcome: ChatEntry = {
-    id: "welcome",
-    role: "assistant",
-    content: chat.welcome.trim() || `Hi! I'm the ${brand.name} assistant. Ask me about products, prices, delivery or order tracking.`,
-  };
+  const welcome: ChatEntry = { id: "welcome", role: "assistant", content: welcomeText };
+
+  const refresh = useCallback(
+    async (markSeen: boolean) => {
+      if (!visitorId) return;
+      try {
+        const response = await fetch(
+          `/api/live-chat?visitorId=${encodeURIComponent(visitorId)}${markSeen ? "&read=1" : ""}`,
+          { cache: "no-store" }
+        );
+        const data = (await response.json()) as { ok?: boolean; thread?: ServerThread | null };
+        if (!data.ok || !data.thread) return;
+        const entries = data.thread.messages.map(toEntry);
+        setMessages(entries.length > 0 ? entries : [{ id: "welcome", role: "assistant", content: welcomeText }]);
+        setUnreadSupport(markSeen ? 0 : data.thread.unreadForVisitor ?? 0);
+      } catch {
+        /* offline — keep what we have */
+      }
+    },
+    // welcomeText only feeds the fallback bubble; adding it would reset the polling interval.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visitorId]
+  );
+
+  useEffect(() => {
+    if (!visitorId) return;
+    const initial = window.setTimeout(() => void refresh(false), 0);
+    return () => window.clearTimeout(initial);
+  }, [visitorId, refresh]);
+
+  useEffect(() => {
+    if (!open) return;
+    const initial = window.setTimeout(() => void refresh(true), 0);
+    const timer = window.setInterval(() => {
+      if (!sendingRef.current) void refresh(true);
+    }, 8_000);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
+  }, [open, refresh]);
+
+  useEffect(() => {
+    if (open || !visitorId) return;
+    const timer = window.setInterval(() => void refresh(false), 30_000);
+    return () => window.clearInterval(timer);
+  }, [open, visitorId, refresh]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,36 +178,51 @@ export function ChatWidget() {
   const openPanel = () => {
     setOpen(true);
     setSeen(true);
+    setUnreadSupport(0);
     if (messages.length === 0) setMessages([welcome]);
+    void refresh(true);
   };
 
   const reset = () => {
+    const id = newVisitorId();
+    try {
+      window.localStorage.setItem(VISITOR_KEY, id);
+    } catch {
+      /* storage unavailable */
+    }
+    setVisitorId(id);
     setMessages([welcome]);
     setInput("");
+    setUnreadSupport(0);
   };
 
   const send = async (text: string) => {
     const content = text.trim();
-    if (!content || sending) return;
+    if (!content || sending || !visitorId) return;
     const entry: ChatEntry = { id: newId(), role: "user", content };
-    const next = messages.length === 0 ? [welcome, entry] : [...messages, entry];
-    setMessages(next);
+    setMessages((previous) => (previous.length === 0 ? [welcome, entry] : [...previous, entry]));
     setInput("");
     setSending(true);
+    sendingRef.current = true;
     try {
-      const response = await fetch("/api/chat", {
+      const response = await fetch("/api/live-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          messages: next.filter((message) => message.id !== "welcome").map(({ role, content: body }) => ({
-            role,
-            content: body,
-          })),
+          visitorId,
+          message: content,
+          page: typeof window !== "undefined" ? window.location.pathname : "",
         }),
       });
-      const data = (await response.json()) as { reply?: string; error?: string };
-      if (!response.ok || !data.reply) throw new Error(data.error || "No reply");
-      setMessages((previous) => [...previous, { id: newId(), role: "assistant", content: data.reply! }]);
+      const data = (await response.json()) as { ok?: boolean; thread?: ServerThread | null; reply?: string; error?: string };
+      if (!response.ok || !data.ok) throw new Error(data.error || "No reply");
+      if (data.thread) {
+        const entries = data.thread.messages.map(toEntry);
+        setMessages(entries.length > 0 ? entries : [{ id: "welcome", role: "assistant", content: welcomeText }]);
+        setUnreadSupport(0);
+      } else if (data.reply) {
+        setMessages((previous) => [...previous, { id: newId(), role: "assistant", content: data.reply! }]);
+      }
     } catch {
       setMessages((previous) => [
         ...previous,
@@ -138,10 +235,13 @@ export function ChatWidget() {
       ]);
     } finally {
       setSending(false);
+      sendingRef.current = false;
     }
   };
 
   if (!chat.enabled) return null;
+
+  const badge = unreadSupport > 0 ? (unreadSupport > 9 ? "9+" : String(unreadSupport)) : !seen ? "1" : "";
 
   return (
     <div className="fixed bottom-4 right-4 z-[60] flex flex-col items-end gap-3 sm:bottom-6 sm:right-6">
@@ -160,7 +260,7 @@ export function ChatWidget() {
               <p className="truncate font-display text-[13.5px] font-extrabold leading-tight">{chat.title}</p>
               <p className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-white/60">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
-                Online · replies instantly
+                Online · AI and human support
               </p>
             </div>
             <button
@@ -188,17 +288,26 @@ export function ChatWidget() {
                 key={message.id}
                 className={cn("flex", message.role === "user" ? "justify-end" : "justify-start")}
               >
-                <div
-                  className={cn(
-                    "max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-relaxed shadow-sm",
-                    message.role === "user"
-                      ? "rounded-br-md bg-gradient-to-br from-[#ef4a23] to-[#ff7a45] text-white"
-                      : message.error
-                        ? "rounded-bl-md border border-red-100 bg-red-50 text-red-700"
-                        : "rounded-bl-md border border-ink-100 bg-white text-ink-700"
+                <div className="max-w-[85%]">
+                  {message.role === "admin" && (
+                    <p className="mb-0.5 flex items-center gap-1 px-1 text-[9px] font-bold uppercase tracking-wider text-[#c2410c]">
+                      <Headset size={10} /> Support team
+                    </p>
                   )}
-                >
-                  <MessageBody text={message.content} />
+                  <div
+                    className={cn(
+                      "rounded-2xl px-3.5 py-2.5 text-[12.5px] leading-relaxed shadow-sm",
+                      message.role === "user"
+                        ? "rounded-br-md bg-gradient-to-br from-[#ef4a23] to-[#ff7a45] text-white"
+                        : message.error
+                          ? "rounded-bl-md border border-red-100 bg-red-50 text-red-700"
+                          : message.role === "admin"
+                            ? "rounded-bl-md border border-[#fda674]/50 bg-[#fff6f0] text-ink-800"
+                            : "rounded-bl-md border border-ink-100 bg-white text-ink-700"
+                    )}
+                  >
+                    <MessageBody text={message.content} />
+                  </div>
                 </div>
               </div>
             ))}
@@ -270,9 +379,9 @@ export function ChatWidget() {
         >
           <span className="absolute inset-0 -z-10 animate-ping rounded-full bg-[#ef4a23]/40 [animation-duration:2.6s]" />
           <MessageCircle size={24} />
-          {!seen && (
-            <span className="absolute -right-0.5 -top-0.5 grid h-5 w-5 place-items-center rounded-full bg-white text-[10px] font-extrabold text-[#e4430f] shadow ring-2 ring-[#ef4a23]">
-              1
+          {badge && (
+            <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-[10px] font-extrabold text-[#e4430f] shadow ring-2 ring-[#ef4a23]">
+              {badge}
             </span>
           )}
           <span className="pointer-events-none absolute right-full mr-3 hidden whitespace-nowrap rounded-lg bg-[#081621] px-3 py-1.5 text-[11px] font-semibold text-white opacity-0 shadow-lg transition group-hover:opacity-100 sm:block">
