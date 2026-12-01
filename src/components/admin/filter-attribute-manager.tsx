@@ -6,6 +6,11 @@ import { useCatalog } from "@/components/catalog-provider";
 import { catalogId, type FilterAttribute } from "@/lib/catalog";
 import { AdminCard } from "./ui";
 
+function splitTitle(input: string) {
+  const [first, ...rest] = input.split(/\r?\n/);
+  return { name: (first ?? "").trim(), description: rest.join(" ").trim() };
+}
+
 function AttributeRow({
   attribute,
   usage,
@@ -19,7 +24,7 @@ function AttributeRow({
 }) {
   const { saveAttribute, moveAttribute, deleteAttribute } = useCatalog();
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(attribute.name);
+  const [title, setTitle] = useState([attribute.name, attribute.description].filter(Boolean).join("\n"));
   const [values, setValues] = useState(attribute.values.join(", "));
 
   const commit = () => {
@@ -27,7 +32,8 @@ function AttributeRow({
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean);
-    if (name.trim()) saveAttribute({ ...attribute, name: name.trim(), values: nextValues });
+    const parsed = splitTitle(title);
+    if (parsed.name) saveAttribute({ ...attribute, name: parsed.name, description: parsed.description, values: nextValues });
     setEditing(false);
   };
 
@@ -35,15 +41,21 @@ function AttributeRow({
     <div className="rounded-xl border border-ink-100 bg-ink-50/40 p-3 transition hover:border-ink-200">
       <div className="flex flex-wrap items-center gap-2">
         {editing ? (
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            aria-label="Attribute name"
-            className="field h-8 min-w-0 py-0 text-[12.5px] font-semibold sm:max-w-[220px]"
+          <textarea
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            rows={2}
+            aria-label="Attribute title — first line name, second line description"
+            className="field min-w-0 py-1.5 text-[12.5px] font-semibold sm:max-w-[320px]"
             autoFocus
           />
         ) : (
-          <span className="text-[13px] font-bold text-ink-900">{attribute.name}</span>
+          <span className="text-[13px] font-bold text-ink-900">
+            {attribute.name}
+            {attribute.description ? (
+              <span className="ml-1 font-semibold text-ink-500">({attribute.description})</span>
+            ) : null}
+          </span>
         )}
         <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold text-ink-400 ring-1 ring-ink-100">
           {attribute.values.length} values
@@ -71,7 +83,7 @@ function AttributeRow({
                 type="button"
                 aria-label="Cancel editing"
                 onClick={() => {
-                  setName(attribute.name);
+                  setTitle([attribute.name, attribute.description].filter(Boolean).join("\n"));
                   setValues(attribute.values.join(", "));
                   setEditing(false);
                 }}
@@ -150,7 +162,11 @@ export function FilterAttributeManager() {
 
   const q = query.trim().toLowerCase();
   const filtered = attributes.filter(
-    (attribute) => !q || attribute.name.toLowerCase().includes(q) || attribute.values.some((value) => value.toLowerCase().includes(q))
+    (attribute) =>
+      !q ||
+      attribute.name.toLowerCase().includes(q) ||
+      (attribute.description ?? "").toLowerCase().includes(q) ||
+      attribute.values.some((value) => value.toLowerCase().includes(q))
   );
 
   const usageOf = (attribute: FilterAttribute) =>
@@ -161,12 +177,13 @@ export function FilterAttributeManager() {
     ).length;
 
   const add = () => {
-    if (!name.trim()) return;
-    if (attributes.some((attribute) => attribute.name.toLowerCase() === name.trim().toLowerCase())) {
+    const parsed = splitTitle(name);
+    if (!parsed.name) return;
+    if (attributes.some((attribute) => attribute.name.toLowerCase() === parsed.name.toLowerCase())) {
       window.alert("That attribute already exists.");
       return;
     }
-    saveAttribute({ id: catalogId("attr"), name: name.trim(), values: [] });
+    saveAttribute({ id: catalogId("attr"), name: parsed.name, description: parsed.description, values: [] });
     setName("");
   };
 
@@ -177,8 +194,9 @@ export function FilterAttributeManager() {
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-600">Catalog</p>
           <h1 className="mt-1 font-display text-[24px] font-extrabold tracking-tight text-ink-900">Filter attributes</h1>
           <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-ink-500">
-            Reusable specification / filter attribute names and their values. Saved attributes appear as suggestions in
-            the Add / Edit Product form, and used ones show as storefront filters in this order.
+            Reusable specification / filter attribute names and their values. Type the title on the first line, press
+            Enter, then type a short description on the second line. Saved attributes appear as suggestions in the
+            Add / Edit Product form, and used ones show as storefront filters in this order.
           </p>
         </div>
         <label className="relative block w-full max-w-xs">
@@ -193,14 +211,14 @@ export function FilterAttributeManager() {
       </div>
 
       <AdminCard title="Saved attributes" description={`${attributes.length} reusable attributes.`}>
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <input
+        <div className="mb-4 flex flex-wrap items-start gap-2">
+          <textarea
             value={name}
             onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && add()}
-            placeholder="New attribute name (e.g. Storage type)"
-            aria-label="New attribute name"
-            className="field h-9 min-w-0 flex-1 py-0 text-[12.5px] sm:max-w-[300px]"
+            rows={2}
+            placeholder={"First line: attribute name\nSecond line: description (optional) — press Enter for a new line"}
+            aria-label="New attribute title and description"
+            className="field min-w-0 flex-1 py-1.5 text-[12.5px] sm:max-w-[420px]"
           />
           <button
             type="button"
