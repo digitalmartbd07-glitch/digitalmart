@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,6 +12,7 @@ import { useSiteSettings } from "@/components/site-settings-provider";
 import { apiFetch } from "@/lib/api-client";
 import { brand } from "@/lib/brand";
 import { formatBDT, paymentMethods } from "@/lib/data";
+import { fbTrack } from "@/lib/facebook-pixel";
 import { cn } from "@/lib/utils";
 
 type Errors = Partial<Record<"name" | "phone" | "address" | "city" | "trx", string>>;
@@ -48,6 +49,18 @@ export default function CheckoutPage() {
   const [couponCode, setCouponCode] = useState<string | null>(null);
   const [couponInfo, setCouponInfo] = useState<CouponInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const checkoutTracked = useRef(false);
+
+  useEffect(() => {
+    if (checkoutTracked.current || !mounted || cartLines.length === 0) return;
+    checkoutTracked.current = true;
+    fbTrack("InitiateCheckout", {
+      content_ids: cartLines.map((line) => line.slug),
+      num_items: cartLines.reduce((sum, line) => sum + line.qty, 0),
+      value: cartSubtotal,
+      currency: "BDT",
+    });
+  }, [mounted, cartLines, cartSubtotal]);
 
   useEffect(() => {
     const stored = window.localStorage.getItem("dm_coupon");

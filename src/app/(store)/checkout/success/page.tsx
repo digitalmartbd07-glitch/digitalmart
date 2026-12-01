@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -8,6 +8,7 @@ import { CheckCircle2, Clock3, MapPin, PackageCheck, Phone, Truck } from "lucide
 import { apiFetch } from "@/lib/api-client";
 import { brand } from "@/lib/brand";
 import { formatBDT } from "@/lib/data";
+import { fbTrack } from "@/lib/facebook-pixel";
 import { ORDER_STATUS_LABELS, type ClientOrder } from "@/lib/order-types";
 
 function SuccessContent() {
@@ -25,6 +26,20 @@ function SuccessContent() {
     }
   });
   const [loading, setLoading] = useState(Boolean(orderId));
+  const purchaseTracked = useRef(false);
+
+  useEffect(() => {
+    if (purchaseTracked.current || !order) return;
+    purchaseTracked.current = true;
+    fbTrack("Purchase", {
+      content_ids: order.items.map((item) => item.slug),
+      num_items: order.items.reduce((sum, item) => sum + item.qty, 0),
+      content_type: "product",
+      value: order.total,
+      currency: "BDT",
+      order_id: order.orderNumber,
+    });
+  }, [order]);
 
   useEffect(() => {
     if (!orderId) return;

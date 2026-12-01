@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { getProduct, products } from "@/lib/data";
+import { fbTrack } from "@/lib/facebook-pixel";
 import type { CartLine, PlacedOrder, Product } from "@/lib/types";
 
 type StoreValue = {
@@ -122,6 +123,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       });
       notify(`${product.name} added to cart`);
       if (openDrawer) setCartOpen(true);
+      fbTrack("AddToCart", {
+        content_ids: [slug],
+        content_name: product.name,
+        content_type: "product",
+        value: product.price * qty,
+        currency: "BDT",
+      });
     },
     [notify]
   );
