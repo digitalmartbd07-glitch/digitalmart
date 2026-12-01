@@ -18,6 +18,73 @@ import { cn } from "@/lib/utils";
 const fontFamilies = ["Inter", "Manrope", "Arial", "Georgia", "Courier New", "Times New Roman"];
 const fontSizes = ["12px", "13px", "14px", "16px", "18px", "22px", "28px"];
 
+const SPEC_TABLE_CLASS = "dm-spec-table";
+
+const escapeCell = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("<br>");
+
+function cellText(cell: Element) {
+  const clone = cell.cloneNode(true) as Element;
+  clone.querySelectorAll("br").forEach((node) => node.replaceWith("\n"));
+  clone.querySelectorAll("p, div").forEach((node) => node.append("\n"));
+  return (clone.textContent ?? "").replace(/\u00a0/g, " ");
+}
+
+function buildSpecTable(rows: { html: string; header: boolean }[][]) {
+  const body = rows
+    .filter((cells) => cells.some((cell) => cell.html))
+    .map((cells) =>
+      `<tr>${cells
+        .map((cell) => {
+          const tag = cell.header ? "th" : "td";
+          return `<${tag}>${cell.html || "&nbsp;"}</${tag}>`;
+        })
+        .join("")}</tr>`
+    )
+    .join("");
+  return body ? `<table class="${SPEC_TABLE_CLASS}"><tbody>${body}</tbody></table><p><br></p>` : "";
+}
+
+function specTableFromHtml(html: string) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const tables = [...doc.querySelectorAll("table")];
+  if (tables.length === 0) return "";
+  const largest = tables.reduce((best, table) =>
+    table.rows.length * Math.max(1, table.rows[0]?.cells.length ?? 1) >
+    best.rows.length * Math.max(1, best.rows[0]?.cells.length ?? 1)
+      ? table
+      : best
+  );
+  return buildSpecTable(
+    [...largest.rows].map((row) =>
+      [...row.cells].map((cell) => ({
+        html: escapeCell(cellText(cell)),
+        header: cell.tagName.toLowerCase() === "th",
+      }))
+    )
+  );
+}
+
+function specTableFromText(text: string) {
+  const lines = text.replace(/\r/g, "").split("\n").filter((line) => line.trim() !== "");
+  if (!lines.some((line) => line.includes("\t"))) return "";
+  return buildSpecTable(
+    lines.map((line, index) =>
+      line.split("\t").map((cell) => ({
+        html: escapeCell(cell.replace(/\u00a0/g, " ")),
+        header: index === 0,
+      }))
+    )
+  );
+}
+
 function ToolButton({
   label,
   onClick,
@@ -88,6 +155,22 @@ export function RichTextEditor({
     const embed = match ? `https://www.youtube.com/embed/${match[1]}` : url;
     ref.current?.focus();
     document.execCommand("insertHTML", false, `<br><iframe src="${embed}" style="width:100%;max-width:560px;aspect-ratio:16/9;border:0;border-radius:12px" allowfullscreen></iframe><br>`);
+    if (ref.current) {
+      lastValue.current = ref.current.innerHTML;
+      onChange(ref.current.innerHTML);
+    }
+  };
+
+  const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    const html = event.clipboardData.getData("text/html");
+    const text = event.clipboardData.getData("text/plain");
+    let markup = "";
+    if (html && /<table[\s>]/i.test(html)) markup = specTableFromHtml(html);
+    else if (!html && text.includes("\t")) markup = specTableFromText(text);
+    if (!markup) return;
+    event.preventDefault();
+    ref.current?.focus();
+    document.execCommand("insertHTML", false, markup);
     if (ref.current) {
       lastValue.current = ref.current.innerHTML;
       onChange(ref.current.innerHTML);
@@ -165,6 +248,7 @@ export function RichTextEditor({
           ref={ref}
           contentEditable
           suppressContentEditableWarning
+          onPaste={handlePaste}
           onInput={() => {
             if (ref.current) {
               lastValue.current = ref.current.innerHTML;

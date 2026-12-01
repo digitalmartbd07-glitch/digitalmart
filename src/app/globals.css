@@ -274,6 +274,44 @@ button:disabled,
     font-weight: 700;
     color: var(--color-ink-800);
   }
+  .rich-content table.dm-spec-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--color-ink-100);
+    border-radius: 14px;
+    overflow: hidden;
+    background: #fff;
+    font-size: 13px;
+  }
+  .rich-content table.dm-spec-table th,
+  .rich-content table.dm-spec-table td {
+    border: 0;
+    border-bottom: 1px solid var(--color-ink-100);
+    padding: 10px 14px;
+    text-align: left;
+    vertical-align: middle;
+    line-height: 1.55;
+  }
+  .rich-content table.dm-spec-table tr:last-child th,
+  .rich-content table.dm-spec-table tr:last-child td {
+    border-bottom: 0;
+  }
+  .rich-content table.dm-spec-table th {
+    background: var(--color-ink-800);
+    color: #fff;
+    font-weight: 700;
+  }
+  .rich-content table.dm-spec-table td:first-child {
+    width: 36%;
+    background: var(--color-brand-50);
+    color: var(--color-ink-800);
+    font-weight: 700;
+  }
+  .rich-content table.dm-spec-table th + th,
+  .rich-content table.dm-spec-table td + td {
+    border-left: 1px solid var(--color-ink-100);
+  }
 }
 
 @utility no-scrollbar {
