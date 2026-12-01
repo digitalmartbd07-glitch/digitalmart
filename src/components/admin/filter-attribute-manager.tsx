@@ -1,13 +1,23 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Search, Trash2, X } from "lucide-react";
 import { useCatalog } from "@/components/catalog-provider";
 import { catalogId, type FilterAttribute } from "@/lib/catalog";
 import { AdminCard } from "./ui";
 
-function AttributeRow({ attribute, usage }: { attribute: FilterAttribute; usage: number }) {
-  const { saveAttribute, deleteAttribute } = useCatalog();
+function AttributeRow({
+  attribute,
+  usage,
+  index,
+  count,
+}: {
+  attribute: FilterAttribute;
+  usage: number;
+  index: number;
+  count: number;
+}) {
+  const { saveAttribute, moveAttribute, deleteAttribute } = useCatalog();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(attribute.name);
   const [values, setValues] = useState(attribute.values.join(", "));
@@ -72,6 +82,24 @@ function AttributeRow({ attribute, usage }: { attribute: FilterAttribute; usage:
             </>
           ) : (
             <>
+              <button
+                type="button"
+                aria-label={`Move ${attribute.name} up`}
+                disabled={index === 0}
+                onClick={() => moveAttribute(attribute.id, -1)}
+                className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 disabled:opacity-30"
+              >
+                <ArrowUp size={13} />
+              </button>
+              <button
+                type="button"
+                aria-label={`Move ${attribute.name} down`}
+                disabled={index === count - 1}
+                onClick={() => moveAttribute(attribute.id, 1)}
+                className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 disabled:opacity-30"
+              >
+                <ArrowDown size={13} />
+              </button>
               <button
                 type="button"
                 onClick={() => setEditing(true)}
@@ -150,7 +178,7 @@ export function FilterAttributeManager() {
           <h1 className="mt-1 font-display text-[24px] font-extrabold tracking-tight text-ink-900">Filter attributes</h1>
           <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-ink-500">
             Reusable specification / filter attribute names and their values. Saved attributes appear as suggestions in
-            the Add / Edit Product form.
+            the Add / Edit Product form, and used ones show as storefront filters in this order.
           </p>
         </div>
         <label className="relative block w-full max-w-xs">
@@ -191,7 +219,13 @@ export function FilterAttributeManager() {
             </p>
           ) : (
             filtered.map((attribute) => (
-              <AttributeRow key={attribute.id} attribute={attribute} usage={usageOf(attribute)} />
+              <AttributeRow
+                key={attribute.id}
+                attribute={attribute}
+                usage={usageOf(attribute)}
+                index={attributes.findIndex((item) => item.id === attribute.id)}
+                count={attributes.length}
+              />
             ))
           )}
         </div>

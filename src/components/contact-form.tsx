@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Mail, MessageCircle, Phone, Send } from "lucide-react";
 import { brand } from "@/lib/brand";
+import { apiFetch } from "@/lib/api-client";
 
 type Errors = Partial<Record<"name" | "phone" | "email" | "message", string>>;
 
@@ -26,10 +27,13 @@ export function ContactForm() {
   });
   const [errors, setErrors] = useState<Errors>({});
   const [ready, setReady] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState("");
 
   function update(key: keyof typeof values, value: string) {
     setValues((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
+    setFailure("");
     setReady(false);
   }
 
@@ -44,27 +48,32 @@ export function ContactForm() {
     return next;
   }
 
-  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const next = validate();
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
-    const subject = `[${values.topic}] Website enquiry from ${values.name}`;
-    const body = [
-      `Name: ${values.name}`,
-      `Mobile: ${values.phone}`,
-      values.email ? `Email: ${values.email}` : "",
-      values.orderId ? `Order ID: ${values.orderId}` : "",
-      `Topic: ${values.topic}`,
-      "",
-      values.message,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    window.location.href = `mailto:${brand.supportEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-    setReady(true);
+    setSending(true);
+    setFailure("");
+    try {
+      await apiFetch<{ received: boolean }>("/api/contact", {
+        method: "POST",
+        body: JSON.stringify({
+          name: values.name.trim(),
+          phone: values.phone.trim(),
+          email: values.email.trim(),
+          topic: values.topic,
+          orderId: values.orderId.trim(),
+          message: values.message.trim(),
+        }),
+      });
+      setReady(true);
+    } catch (cause) {
+      setFailure(cause instanceof Error ? cause.message : "Could not send your message. Please try again.");
+    } finally {
+      setSending(false);
+    }
   }
 
   if (ready) {
@@ -74,10 +83,10 @@ export function ContactForm() {
           <Mail size={22} />
         </div>
         <div>
-          <h2 className="font-display text-[19px] font-bold text-ink-900">Your message is ready to send</h2>
+          <h2 className="font-display text-[19px] font-bold text-ink-900">Your message is on its way</h2>
           <p className="mt-1.5 max-w-lg text-[13px] leading-relaxed text-ink-500">
-            We opened your email app with the message pre-filled. If nothing happened, use one of the
-            direct channels below — that&apos;s the fastest way to reach our team.
+            Thanks {values.name.split(" ")[0] || "for reaching out"} — our support team has received your enquiry and
+            replies within two working hours during store hours. We will contact you on {values.phone}.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -182,10 +191,13 @@ export function ContactForm() {
         <p className="text-[11px] text-ink-400">
           Average first reply: under 2 working hours.
         </p>
-        <button type="submit" className="btn btn-primary">
-          <Send size={15} /> Prepare message
+        <button type="submit" disabled={sending} className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-60">
+          <Send size={15} /> {sending ? "Sending…" : "Send message"}
         </button>
       </div>
+      {failure && (
+        <p className="mt-3 rounded-[4px] bg-red-50 px-3 py-2 text-[12px] font-semibold text-red-600">{failure}</p>
+      )}
     </form>
   );
 }

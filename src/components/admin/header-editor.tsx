@@ -125,27 +125,21 @@ export function HeaderEditor() {
       >
         <div className="overflow-hidden rounded-xl bg-ink-950 px-3 py-2.5">
           {marquee.enabled && visibleMarquee.length > 0 ? (
-            <div
-              className="flex w-max animate-marquee"
-              style={{ animationDuration: `${Math.max(8, marquee.speed)}s` }}
-            >
-              {[0, 1].map((copy) => (
-                <div
-                  key={copy}
-                  className="flex shrink-0 items-center gap-6 pr-6"
-                  aria-hidden={copy === 1}
-                >
-                  {visibleMarquee.map((item) => (
-                    <span
-                      key={`${copy}-${item.id}`}
-                      className="inline-flex items-center gap-2 whitespace-nowrap text-[11px] font-medium text-white/85"
-                    >
-                      <span className="h-1 w-1 shrink-0 rounded-full bg-amber-400" />
-                      {item.text}
-                    </span>
-                  ))}
-                </div>
-              ))}
+            <div className="overflow-hidden [container-type:inline-size]">
+              <div
+                className="flex w-max animate-marquee-pass items-center gap-6 pr-6"
+                style={{ animationDuration: `${Math.max(8, marquee.speed)}s` }}
+              >
+                {visibleMarquee.map((item) => (
+                  <span
+                    key={item.id}
+                    className="inline-flex items-center gap-2 whitespace-nowrap text-[11px] font-medium text-white/85"
+                  >
+                    <span className="h-1 w-1 shrink-0 rounded-full bg-amber-400" />
+                    {item.text}
+                  </span>
+                ))}
+              </div>
             </div>
           ) : (
             <p className="py-1 text-center text-[11px] text-white/45">

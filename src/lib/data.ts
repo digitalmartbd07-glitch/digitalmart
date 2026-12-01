@@ -2796,12 +2796,6 @@ export const relatedProducts = (product: Product, limit = 4) =>
     .sort((a, b) => b.rating - a.rating)
     .slice(0, limit);
 
-export const frequentlyBought = (product: Product) =>
-  products
-    .filter((p) => p.id !== product.id && p.category !== product.category)
-    .sort((a, b) => b.sold - a.sold)
-    .slice(0, 2);
-
 export const discountPercent = (product: Product) =>
   product.oldPrice ? Math.round(((product.oldPrice - product.price) / product.oldPrice) * 100) : 0;
 

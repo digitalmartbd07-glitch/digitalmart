@@ -3,30 +3,46 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Eye,
   EyeOff,
   ImageIcon,
   LayoutTemplate,
+  Loader2,
   Plus,
   RotateCcw,
   Save,
   Trash2,
   Undo2,
+  Upload,
+  X,
 } from "lucide-react";
 import { useContent } from "@/components/content-provider";
-import { uploadImageFile } from "@/lib/image";
+import { uploadImageFile, uploadMediaFile } from "@/lib/image";
 import {
+  BANNER_WIDTHS,
+  CATEGORY_DEVICE_OPTIONS,
+  MAX_TITLE_FONT_SIZE,
+  MIN_TITLE_FONT_SIZE,
   PRODUCT_MODE_LABELS,
   ROW_TYPE_LABELS,
   WHY_ANIMATION_OPTIONS,
   WHY_ICON_OPTIONS,
+  clampTitleFontSize,
   contentId,
   createHomeRow,
+  type BannerWidth,
+  type BuilderItem,
+  type CategoryDevice,
+  type HeadingStyle,
   type HeroSlideContent,
   type HomeRow,
   type HomeRowType,
@@ -37,6 +53,8 @@ import {
   type WhyItem,
 } from "@/lib/content";
 import { brands, categories, products } from "@/lib/data";
+import { HOME_LAYOUTS, buildLayoutRows, type HomeLayout } from "@/lib/home-layouts";
+import { useCatalog } from "@/components/catalog-provider";
 import { AdminCard, AdminInput } from "../ui";
 import { cn } from "@/lib/utils";
 
@@ -46,13 +64,16 @@ const rowIcon: Record<HomeRowType, string> = {
   categories: "▤",
   products: "◫",
   banner: "▭",
+  promo: "◧",
+  slider: "⇆",
+  builders: "▦",
   brands: "◈",
 };
 
 function rowSummary(row: HomeRow) {
   switch (row.type) {
     case "hero":
-      return `${row.slides.length} slides · ${row.sideCards.length} side cards`;
+      return `${row.slides.length} slides · ${row.sideCards.length} side cards${row.slideWidth ? ` · slider ${row.slideWidth}` : ""}`;
     case "why":
       return `${row.items.length} benefits · ${row.title || "Untitled"}`;
     case "categories":
@@ -61,6 +82,14 @@ function rowSummary(row: HomeRow) {
       return `${PRODUCT_MODE_LABELS[row.mode]} · ${row.mode === "custom" ? `${row.productIds.length} picked` : `max ${row.limit}`}`;
     case "banner":
       return row.image ? row.caption || row.link : "No image yet";
+    case "promo":
+      return `${row.layout === "split" ? "Half image + product info" : "Full-width banner"} · ${row.title || "Untitled"}`;
+    case "slider":
+      return row.source === "category"
+        ? `Category · ${row.categorySlug || "All"} · max ${row.limit}`
+        : `${row.productIds.length} picked · max ${row.limit}`;
+    case "builders":
+      return `${row.items.length} build cards · ${row.title || "Untitled"}`;
     case "brands":
       return row.brandSlugs.length ? `${row.brandSlugs.length} brands` : "All brands";
   }
@@ -104,6 +133,325 @@ function ImageInput({
             }}
           />
         </label>
+      </div>
+      {hint && <span className="mt-1 block text-[10.5px] text-ink-400">{hint}</span>}
+    </div>
+  );
+}
+
+const headingAligns = ["left", "center", "right"] as const;
+const headingAlignIcons = { left: AlignLeft, center: AlignCenter, right: AlignRight };
+
+function TitleSizeInput({
+  value,
+  onChange,
+}: {
+  value?: number;
+  onChange: (fontSize: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value ?? MIN_TITLE_FONT_SIZE));
+
+  useEffect(() => {
+    setDraft(String(value ?? MIN_TITLE_FONT_SIZE));
+  }, [value]);
+
+  const commit = () => {
+    const parsed = Number(draft.replace(/[^\d]/g, ""));
+    const next = clampTitleFontSize(parsed || MIN_TITLE_FONT_SIZE);
+    onChange(next);
+    setDraft(String(next));
+  };
+
+  return (
+    <label className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-600">
+      Size
+      <input
+        type="number"
+        min={MIN_TITLE_FONT_SIZE}
+        max={MAX_TITLE_FONT_SIZE}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+        }}
+        aria-label="Title font size in pixels, 50 minimum"
+        className="field h-7 w-16 py-0 text-[11px]"
+      />
+      px
+    </label>
+  );
+}
+
+function ProductPicker({
+  options,
+  value,
+  onChange,
+  emptyLabel,
+}: {
+  options: { value: string; label: string; sub?: string }[];
+  value: string;
+  onChange: (value: string) => void;
+  emptyLabel: string;
+}) {
+  const [query, setQuery] = useState("");
+  const groupName = useMemo(() => contentId("promo-pick"), []);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (q
+      ? options.filter((option) => option.label.toLowerCase().includes(q) || (option.sub ?? "").toLowerCase().includes(q))
+      : options
+    ).slice(0, 80);
+  }, [options, query]);
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center gap-2">
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search products…"
+          className="field h-8 min-w-0 flex-1 py-0 text-[12px]"
+        />
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            className="shrink-0 text-[10.5px] font-bold text-ink-400 transition hover:text-red-600"
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      <div className="max-h-56 space-y-1 overflow-y-auto rounded-xl border border-ink-100 bg-white p-2">
+        <label
+          className={cn(
+            "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] transition",
+            !value ? "bg-brand-50 text-brand-800" : "text-ink-700 hover:bg-ink-50"
+          )}
+        >
+          <input
+            type="radio"
+            name={groupName}
+            checked={!value}
+            onChange={() => onChange("")}
+            className="h-3.5 w-3.5"
+          />
+          <span className="min-w-0 flex-1 truncate font-semibold">{emptyLabel}</span>
+        </label>
+        {filtered.map((option) => {
+          const checked = value === option.value;
+          return (
+            <label
+              key={option.value}
+              className={cn(
+                "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] transition",
+                checked ? "bg-brand-50 text-brand-800" : "text-ink-700 hover:bg-ink-50"
+              )}
+            >
+              <input
+                type="radio"
+                name={groupName}
+                checked={checked}
+                onChange={() => onChange(option.value)}
+                className="h-3.5 w-3.5"
+              />
+              <span className="min-w-0 flex-1 truncate font-semibold">{option.label}</span>
+              {option.sub && <span className="shrink-0 text-[10px] text-ink-400">{option.sub}</span>}
+            </label>
+          );
+        })}
+        {filtered.length === 0 && <p className="px-2 py-3 text-[11.5px] text-ink-400">No matches.</p>}
+      </div>
+    </div>
+  );
+}
+
+function HeadingStyleControls({
+  heading,
+  onChange,
+}: {
+  heading?: HeadingStyle;
+  onChange: (next: HeadingStyle) => void;
+}) {
+  const align = heading?.align ?? "left";
+  const color = heading?.color?.trim() ?? "";
+  const pickerValue = /^#[0-9a-fA-F]{6}$/.test(color) ? color : "#1c2b36";
+
+  return (
+    <div className="rounded-xl border border-ink-100 bg-white px-2.5 py-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Title style</span>
+        <div className="flex overflow-hidden rounded-lg border border-ink-200" role="group" aria-label="Title alignment">
+          {headingAligns.map((value) => {
+            const Icon = headingAlignIcons[value];
+            const active = align === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-label={`Align title ${value}`}
+                aria-pressed={active}
+                onClick={() => onChange({ ...heading, align: value })}
+                className={cn(
+                  "grid h-7 w-8 place-items-center transition",
+                  active ? "bg-brand-600 text-white" : "bg-white text-ink-400 hover:bg-ink-50 hover:text-ink-700"
+                )}
+              >
+                <Icon size={13} />
+              </button>
+            );
+          })}
+        </div>
+        <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-ink-600">
+          <input
+            type="checkbox"
+            checked={Boolean(heading?.underline)}
+            onChange={(event) => onChange({ ...heading, underline: event.target.checked })}
+            className="h-3.5 w-3.5 accent-brand-600"
+          />
+          Underline
+        </label>
+        <label className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-600">
+          Colour
+          <input
+            type="color"
+            value={pickerValue}
+            onChange={(event) => onChange({ ...heading, color: event.target.value })}
+            className="h-7 w-9 cursor-pointer rounded-md border border-ink-200 bg-white p-0.5"
+          />
+        </label>
+        <input
+          value={color}
+          onChange={(event) => onChange({ ...heading, color: event.target.value })}
+          placeholder="Theme colour"
+          aria-label="Title colour hex"
+          className="field h-7 w-24 py-0 text-[11px]"
+        />
+        <TitleSizeInput
+          value={heading?.fontSize}
+          onChange={(fontSize) => onChange({ ...heading, fontSize })}
+        />
+        {color && (
+          <button
+            type="button"
+            onClick={() => onChange({ ...heading, color: "" })}
+            className="text-[10.5px] font-bold text-ink-400 transition hover:text-red-600"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-[10px] text-ink-400">
+        Applies to the title text and underline. Title size is 50px minimum and shows at the full size on tablet and
+        desktop; leave the colour empty for the theme default.
+      </p>
+    </div>
+  );
+}
+
+function MediaInput({
+  label,
+  value,
+  onChange,
+  onVideoDetected,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onVideoDetected?: () => void;
+  hint?: string;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+
+  return (
+    <div>
+      <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">{label}</span>
+      <div className="flex items-center gap-2">
+        <label className="relative min-w-0 flex-1">
+          <ImageIcon size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400" />
+          <input
+            value={value}
+            onChange={(event) => onChange(event.target.value)}
+            placeholder="https://… or upload an image / video"
+            className="field h-9 w-full min-w-0 py-0 pl-8 text-[12px]"
+          />
+        </label>
+        <label className="flex cursor-pointer items-center gap-1 rounded-lg border border-ink-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-ink-600 transition hover:border-brand-300 hover:text-brand-700">
+          {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />} Upload
+          <input
+            type="file"
+            accept="image/*,video/*"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              setUploading(true);
+              setError("");
+              void uploadMediaFile(file)
+                .then((url) => {
+                  onChange(url);
+                  if (file.type.startsWith("video/")) onVideoDetected?.();
+                })
+                .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Upload failed"))
+                .finally(() => setUploading(false));
+            }}
+          />
+        </label>
+      </div>
+      {error && <span className="mt-1 block text-[10.5px] font-semibold text-red-600">{error}</span>}
+      {hint && <span className="mt-1 block text-[10.5px] text-ink-400">{hint}</span>}
+    </div>
+  );
+}
+
+function WidthChips({
+  label,
+  value,
+  onChange,
+  defaultLabel = "Default",
+  hint,
+}: {
+  label: string;
+  value?: BannerWidth;
+  onChange: (value: BannerWidth | undefined) => void;
+  defaultLabel?: string;
+  hint?: string;
+}) {
+  return (
+    <div>
+      <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          type="button"
+          onClick={() => onChange(undefined)}
+          className={cn(
+            "rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition",
+            !value
+              ? "border-[#ef4a23] bg-[#fff4ed] text-[#bd330b]"
+              : "border-ink-200 bg-white text-ink-600 hover:border-[#fda674]"
+          )}
+        >
+          {defaultLabel}
+        </button>
+        {BANNER_WIDTHS.map((width) => (
+          <button
+            key={width}
+            type="button"
+            onClick={() => onChange(width)}
+            className={cn(
+              "rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition",
+              value === width
+                ? "border-[#ef4a23] bg-[#fff4ed] text-[#bd330b]"
+                : "border-ink-200 bg-white text-ink-600 hover:border-[#fda674]"
+            )}
+          >
+            {width}
+          </button>
+        ))}
       </div>
       {hint && <span className="mt-1 block text-[10.5px] text-ink-400">{hint}</span>}
     </div>
@@ -226,8 +574,34 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
     update({ sideCards: [...row.sideCards, card] });
   };
 
+  const duplicateSlide = (id: string) => {
+    const index = row.slides.findIndex((slide) => slide.id === id);
+    if (index < 0) return;
+    const copy: HeroSlideContent = { ...row.slides[index], id: contentId("slide") };
+    const slides = [...row.slides];
+    slides.splice(index + 1, 0, copy);
+    update({ slides });
+    setOpenSlide(copy.id);
+  };
+
+  const duplicateCard = (id: string) => {
+    const index = row.sideCards.findIndex((card) => card.id === id);
+    if (index < 0) return;
+    const copy: SideCard = { ...row.sideCards[index], id: contentId("side") };
+    const sideCards = [...row.sideCards];
+    sideCards.splice(index + 1, 0, copy);
+    update({ sideCards });
+  };
+
   return (
     <div className="space-y-4">
+      <WidthChips
+        label="Slider width"
+        value={row.slideWidth}
+        onChange={(slideWidth) => update({ slideWidth })}
+        defaultLabel="Classic (slider + side column)"
+        hint="1/1 gives the slider the full row and moves the side cards below it. Other ratios set the slider share of the row — side cards fill the rest."
+      />
       <div className="flex items-center justify-between">
         <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink-400">Slides ({row.slides.length})</p>
         <button type="button" onClick={addSlide} className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-2.5 py-1.5 text-[11px] font-bold text-white">
@@ -257,6 +631,9 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
                   </button>
                   <button type="button" aria-label="Move slide down" onClick={() => moveSlide(slide.id, 1)} className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 hover:bg-ink-100">
                     <ArrowDown size={13} />
+                  </button>
+                  <button type="button" aria-label="Duplicate slide" onClick={() => duplicateSlide(slide.id)} className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 hover:bg-ink-100" title="Duplicate slide">
+                    <Copy size={13} />
                   </button>
                   <button
                     type="button"
@@ -302,7 +679,7 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
                     onChange={(image) => patchSlide(slide.id, { image })}
                     hint="Any image size works — the preview below always shows the full banner."
                   />
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <AdminInput
                       label="Slide height (px)"
                       value={String(slide.height)}
@@ -319,6 +696,22 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
                         <option value="contain">Show full image (contain)</option>
                         <option value="cover">Fill slide (cover)</option>
                       </select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                        Image opacity · {slide.imageOpacity ?? 100}%
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={slide.imageOpacity ?? 100}
+                        onChange={(event) => patchSlide(slide.id, { imageOpacity: Number(event.target.value) })}
+                        aria-label="Banner image opacity"
+                        className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600"
+                      />
+                      <span className="mt-1 block text-[10px] text-ink-400">100% shows the image fully; lower dims it behind the text.</span>
                     </label>
                     <label className="block">
                       <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Theme</span>
@@ -344,6 +737,7 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
                       <img
                         src={slide.image}
                         alt=""
+                        style={{ opacity: (slide.imageOpacity ?? 100) / 100 }}
                         className={cn("h-full w-full", slide.fit === "contain" ? "object-contain" : "object-cover")}
                       />
                     ) : (
@@ -375,6 +769,15 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
               <span className="flex-1 truncate text-[12px] font-bold text-ink-800">{card.title || "Untitled card"}</span>
               <button
                 type="button"
+                aria-label="Duplicate side card"
+                onClick={() => duplicateCard(card.id)}
+                className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 hover:bg-ink-100"
+                title="Duplicate card"
+              >
+                <Copy size={13} />
+              </button>
+              <button
+                type="button"
                 aria-label="Delete side card"
                 onClick={() => update({ sideCards: row.sideCards.filter((item) => item.id !== card.id) })}
                 className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600"
@@ -401,6 +804,15 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
                 </select>
               </label>
             </div>
+            <div className="mt-2">
+              <WidthChips
+                label="Card width"
+                value={card.width}
+                onChange={(width) => patchCard(card.id, { width })}
+                defaultLabel="Auto"
+                hint="Auto shares the side column equally. A ratio fixes this card's width and moves the other cards below."
+              />
+            </div>
           </div>
         ))}
       </div>
@@ -408,12 +820,161 @@ function HeroEditor({ row, update }: { row: Extract<HomeRow, { type: "hero" }>; 
   );
 }
 
+function LayoutPreview({ layout }: { layout: HomeLayout }) {
+  return (
+    <div className="space-y-1 rounded-lg bg-ink-50 p-2" aria-hidden>
+      {layout.rows.slice(0, 9).map((spec, index) => {
+        switch (spec.type) {
+          case "hero": {
+            const full = spec.tweak?.slideWidth === "1/1";
+            return (
+              <div key={index} className="flex gap-1">
+                <div className={cn("h-8 rounded bg-brand-600/75", full ? "w-full" : "flex-[3]")} />
+                {!full && (
+                  <div className="flex flex-[1] flex-col gap-1">
+                    <div className="h-[14px] rounded bg-brand-300/80" />
+                    <div className="h-[14px] rounded bg-brand-300/80" />
+                  </div>
+                )}
+              </div>
+            );
+          }
+          case "why":
+            return (
+              <div key={index} className="flex gap-1">
+                {[0, 1, 2, 3].map((tile) => (
+                  <div key={tile} className="h-2.5 flex-1 rounded-sm bg-ink-200" />
+                ))}
+              </div>
+            );
+          case "categories":
+            return (
+              <div key={index} className="grid grid-cols-4 gap-1">
+                {[0, 1, 2, 3, 4, 5, 6, 7].map((tile) => (
+                  <div key={tile} className="h-2.5 rounded-sm bg-amber-200/90" />
+                ))}
+              </div>
+            );
+          case "products":
+            return (
+              <div key={index} className="grid grid-cols-3 gap-1">
+                {[0, 1, 2, 3, 4, 5].map((tile) => (
+                  <div key={tile} className="h-3.5 rounded-sm bg-ink-300/70" />
+                ))}
+              </div>
+            );
+          case "banner":
+            return <div key={index} className="h-4 rounded bg-emerald-300/70" />;
+          case "promo": {
+            const split = spec.tweak?.layout === "split";
+            return (
+              <div key={index} className="grid grid-cols-2 gap-1">
+                <div className={cn("h-7 rounded bg-emerald-300/80", !split && "col-span-2")} />
+                {split && <div className="h-7 rounded-sm bg-ink-200" />}
+              </div>
+            );
+          }
+          case "slider":
+            return (
+              <div key={index} className="flex gap-1 overflow-hidden">
+                {[0, 1, 2, 3, 4].map((tile) => (
+                  <div key={tile} className="h-4 w-8 shrink-0 rounded-sm bg-sky-200" />
+                ))}
+              </div>
+            );
+          case "builders":
+            return (
+              <div key={index} className="grid grid-cols-3 gap-1">
+                {[0, 1, 2].map((tile) => (
+                  <div key={tile} className="h-4 rounded-sm bg-brand-200/90" />
+                ))}
+              </div>
+            );
+          case "brands":
+            return (
+              <div key={index} className="flex gap-1">
+                {[0, 1, 2, 3, 4].map((tile) => (
+                  <div key={tile} className="h-2 flex-1 rounded-full bg-ink-200" />
+                ))}
+              </div>
+            );
+        }
+      })}
+    </div>
+  );
+}
+
+function LayoutGallery({
+  onClose,
+  onApply,
+}: {
+  onClose: () => void;
+  onApply: (layout: HomeLayout) => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-ink-950/50 p-4 backdrop-blur-sm"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Homepage design gallery"
+    >
+      <div className="my-6 w-full max-w-6xl rounded-2xl border border-ink-100 bg-white shadow-2xl">
+        <div className="flex flex-wrap items-center gap-3 border-b border-ink-100 px-5 py-4">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-600">Design gallery</p>
+            <h2 className="font-display text-[18px] font-extrabold text-ink-900">{HOME_LAYOUTS.length} homepage layouts</h2>
+            <p className="mt-0.5 max-w-2xl text-[11.5px] leading-relaxed text-ink-500">
+              Applying a layout only stages it — press Save changes to publish. Discard restores the previous rows.
+              Content you have already written is kept wherever the layout uses the same row type.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close gallery"
+            className="ml-auto grid h-9 w-9 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div className="grid max-h-[72vh] gap-3 overflow-y-auto p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {HOME_LAYOUTS.map((layout) => (
+            <div key={layout.id} className="flex flex-col rounded-xl border border-ink-100 p-3 transition hover:border-brand-300">
+              <LayoutPreview layout={layout} />
+              <div className="mt-2 flex items-center gap-2">
+                <p className="text-[12px] font-bold text-ink-900">{layout.name}</p>
+                <span className="ml-auto shrink-0 rounded-md bg-brand-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-brand-700">
+                  {layout.tag}
+                </span>
+              </div>
+              <p className="mt-1 flex-1 text-[10.5px] leading-relaxed text-ink-500">{layout.notes}</p>
+              <button
+                type="button"
+                onClick={() => onApply(layout)}
+                className="mt-2 rounded-lg bg-brand-700 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-brand-800"
+              >
+                Use this layout
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function HomepageBuilder() {
   const { mounted, rows: savedRows, replaceRows, resetContent } = useContent();
+  const { brands: catalogBrands, categories: catalogCategories, products: catalogProducts } = useCatalog();
   const [draftRows, setDraftRows] = useState<HomeRow[] | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [pickerQuery, setPickerQuery] = useState("");
   const [savedTick, setSavedTick] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [appliedLayout, setAppliedLayout] = useState<string | null>(null);
 
   const rows = draftRows ?? savedRows;
   const dirty = draftRows !== null;
@@ -436,6 +997,27 @@ export function HomepageBuilder() {
 
   const deleteRow = (id: string) => editRows((list) => list.filter((row) => row.id !== id));
 
+  const duplicateRow = (id: string) => {
+    const source = rows.find((row) => row.id === id);
+    if (!source) return;
+    const next = { ...structuredClone(source), id: contentId("row") } as HomeRow;
+    if (next.type === "hero") {
+      next.slides = next.slides.map((slide) => ({ ...slide, id: contentId("slide") }));
+      next.sideCards = next.sideCards.map((card) => ({ ...card, id: contentId("side") }));
+    } else if (next.type === "why") {
+      next.items = next.items.map((item) => ({ ...item, id: contentId("why") }));
+    } else if (next.type === "builders") {
+      next.items = next.items.map((item) => ({ ...item, id: contentId("build") }));
+    }
+    editRows((list) => {
+      const index = list.findIndex((row) => row.id === id);
+      const copy = [...list];
+      copy.splice(index + 1, 0, next);
+      return copy;
+    });
+    setOpenRow(next.id);
+  };
+
   const addRow = (type: HomeRowType) => editRows((list) => [...list, createHomeRow(type)]);
 
   const updateRow = (id: string, patch: Record<string, unknown>) =>
@@ -449,7 +1031,17 @@ export function HomepageBuilder() {
     window.setTimeout(() => setSavedTick(false), 2200);
   };
 
-  const discard = () => setDraftRows(null);
+  const discard = () => {
+    setDraftRows(null);
+    setAppliedLayout(null);
+  };
+
+  const applyLayout = (layout: HomeLayout) => {
+    setDraftRows(buildLayoutRows(layout, rows));
+    setOpenRow(null);
+    setGalleryOpen(false);
+    setAppliedLayout(layout.name);
+  };
 
   useEffect(() => {
     if (!dirty) return;
@@ -461,19 +1053,39 @@ export function HomepageBuilder() {
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
 
-  const categoryOptions = categories.map((category) => ({
-    value: category.slug,
-    label: category.name,
-    sub: `${category.subcategories.length} subs`,
+  const categoryOptions =
+    catalogCategories.length > 0
+      ? catalogCategories
+          .filter((category) => category.visible)
+          .map((category) => {
+            const parent = category.parentId
+              ? catalogCategories.find((item) => item.id === category.parentId)
+              : null;
+            return {
+              value: category.slug,
+              label: category.name,
+              sub: parent?.name ?? `${catalogCategories.filter((item) => item.parentId === category.id).length} subcategories`,
+            };
+          })
+      : categories.flatMap((category) => [
+          { value: category.slug, label: category.name, sub: `${category.subcategories.length} subcategories` },
+          ...category.subcategories.map((sub) => ({ value: sub.slug, label: sub.name, sub: category.name })),
+        ]);
+  const brandOptions = (catalogBrands.length > 0 ? catalogBrands : brands).map((brand) => ({
+    value: brand.slug,
+    label: brand.name,
+    sub: brand.origin,
   }));
-  const brandOptions = brands.map((brand) => ({ value: brand.slug, label: brand.name, sub: brand.origin }));
+  const allProductOptions = useMemo(() => {
+    const source = catalogProducts.length > 0 ? catalogProducts : products;
+    return source.map((product) => ({ value: product.id, label: product.name, sub: product.sku }));
+  }, [catalogProducts]);
   const productOptions = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
-    return products
-      .filter((product) => !q || product.name.toLowerCase().includes(q) || product.sku.toLowerCase().includes(q))
-      .slice(0, 60)
-      .map((product) => ({ value: product.id, label: product.name, sub: product.sku }));
-  }, [pickerQuery]);
+    return allProductOptions
+      .filter((product) => !q || product.label.toLowerCase().includes(q) || (product.sub ?? "").toLowerCase().includes(q))
+      .slice(0, 60);
+  }, [allProductOptions, pickerQuery]);
 
   const toggleIn = (list: string[], value: string) =>
     list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
@@ -491,18 +1103,16 @@ export function HomepageBuilder() {
               <AdminInput label="Eyebrow" value={row.eyebrow} onChange={(eyebrow) => update({ eyebrow })} />
               <AdminInput label="Title" value={row.title} onChange={(title) => update({ title })} />
             </div>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <label className="block">
-                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Alignment</span>
-                <select
-                  value={row.align ?? "left"}
-                  onChange={(event) => update({ align: event.target.value })}
-                  className="field h-9 w-full py-0 text-[12.5px]"
-                >
-                  <option value="left">Left</option>
-                  <option value="center">Center</option>
-                </select>
-              </label>
+            <HeadingStyleControls
+              heading={{
+                align: row.heading?.align ?? row.align ?? "left",
+                color: row.heading?.color,
+                underline: row.heading?.underline,
+                fontSize: row.heading?.fontSize,
+              }}
+              onChange={(heading) => update({ heading })}
+            />
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               <label className="block">
                 <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Font</span>
                 <select
@@ -639,7 +1249,31 @@ export function HomepageBuilder() {
             </button>
           </div>
         );
-      case "categories":
+      case "categories": {
+        const MAX_TILES = 16;
+        const labelFor = (slug: string) => categoryOptions.find((option) => option.value === slug)?.label ?? slug;
+        const devicesFor = (slug: string): CategoryDevice[] =>
+          row.categoryDevices?.[slug] ?? CATEGORY_DEVICE_OPTIONS.map((option) => option.value);
+        const moveSelected = (slug: string, direction: -1 | 1) => {
+          const index = row.categorySlugs.indexOf(slug);
+          const target = index + direction;
+          if (index < 0 || target < 0 || target >= row.categorySlugs.length) return;
+          const next = [...row.categorySlugs];
+          [next[index], next[target]] = [next[target], next[index]];
+          update({ categorySlugs: next });
+        };
+        const removeSelected = (slug: string) => {
+          const nextDevices = { ...(row.categoryDevices ?? {}) };
+          delete nextDevices[slug];
+          update({ categorySlugs: row.categorySlugs.filter((item) => item !== slug), categoryDevices: nextDevices });
+        };
+        const toggleDevice = (slug: string, device: CategoryDevice) => {
+          const current = devicesFor(slug);
+          if (current.includes(device) && current.length === 1) return;
+          const next = current.includes(device) ? current.filter((item) => item !== device) : [...current, device];
+          const ordered = CATEGORY_DEVICE_OPTIONS.filter((option) => next.includes(option.value)).map((option) => option.value);
+          update({ categoryDevices: { ...(row.categoryDevices ?? {}), [slug]: ordered } });
+        };
         return (
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -647,14 +1281,95 @@ export function HomepageBuilder() {
               <AdminInput label="Title" value={row.title} onChange={(title) => update({ title })} />
             </div>
             <AdminInput label="Description" value={row.description} onChange={(description) => update({ description })} />
+            <HeadingStyleControls
+              heading={{ align: "center", ...row.heading }}
+              onChange={(heading) => update({ heading })}
+            />
+            <div className="rounded-xl border border-ink-100 bg-white p-2">
+              <div className="mb-1.5 flex items-center justify-between px-1">
+                <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                  Display order ({row.categorySlugs.length}/{MAX_TILES})
+                </span>
+                {row.categorySlugs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => update({ categorySlugs: [], categoryDevices: {} })}
+                    className="text-[10.5px] font-bold text-ink-400 transition hover:text-red-600"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+              {row.categorySlugs.length === 0 ? (
+                <p className="px-1 pb-1 text-[11.5px] text-ink-400">
+                  Empty — the live row shows every main category. Tick the ones you want below.
+                </p>
+              ) : (
+                <div className="space-y-1">
+                  {row.categorySlugs.map((slug, index) => {
+                    const devices = devicesFor(slug);
+                    return (
+                      <div key={slug} className="rounded-lg bg-ink-50 px-2 py-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="w-4 shrink-0 text-[10px] font-bold text-ink-400">{index + 1}</span>
+                          <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-ink-800">{labelFor(slug)}</span>
+                          <button type="button" aria-label="Move category earlier" disabled={index === 0} onClick={() => moveSelected(slug, -1)} className="grid h-6 w-6 place-items-center rounded-md text-ink-400 transition hover:bg-white hover:text-brand-700 disabled:opacity-30">
+                            <ArrowUp size={12} />
+                          </button>
+                          <button type="button" aria-label="Move category later" disabled={index === row.categorySlugs.length - 1} onClick={() => moveSelected(slug, 1)} className="grid h-6 w-6 place-items-center rounded-md text-ink-400 transition hover:bg-white hover:text-brand-700 disabled:opacity-30">
+                            <ArrowDown size={12} />
+                          </button>
+                          <button type="button" aria-label="Remove category" onClick={() => removeSelected(slug)} className="grid h-6 w-6 place-items-center rounded-md text-ink-400 transition hover:bg-red-50 hover:text-red-600">
+                            <X size={12} />
+                          </button>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1 pl-5">
+                          <span className="mr-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-ink-400">Show on</span>
+                          {CATEGORY_DEVICE_OPTIONS.map((option) => {
+                            const active = devices.includes(option.value);
+                            return (
+                              <button
+                                key={option.value}
+                                type="button"
+                                aria-pressed={active}
+                                aria-label={`${active ? "Hide" : "Show"} ${labelFor(slug)} on ${option.label}`}
+                                onClick={() => toggleDevice(slug, option.value)}
+                                className={cn(
+                                  "rounded-full border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.06em] transition",
+                                  active
+                                    ? "border-brand-200 bg-brand-50 text-brand-700"
+                                    : "border-ink-200 bg-white text-ink-400 hover:border-ink-300 hover:text-ink-600"
+                                )}
+                              >
+                                {option.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             <CheckboxList
               options={categoryOptions}
               selected={row.categorySlugs}
-              onToggle={(value) => update({ categorySlugs: toggleIn(row.categorySlugs, value) })}
+              searchable
+              onToggle={(value) => {
+                const exists = row.categorySlugs.includes(value);
+                if (!exists && row.categorySlugs.length >= MAX_TILES) return;
+                update({ categorySlugs: toggleIn(row.categorySlugs, value) });
+              }}
               emptyLabel="Nothing selected — the live row shows every main category."
             />
+            <p className="rounded-lg bg-ink-50 px-3 py-2 text-[10.5px] leading-relaxed text-ink-500">
+              Up to 16 categories — 8 per row on desktop (two full rows). Only the categories ticked here appear in
+              Featured Category; untick a view (Desktop / Notebook / Tablet / Mobile) to hide that tile on that device.
+            </p>
           </div>
         );
+      }
       case "products":
         return (
           <div className="space-y-3">
@@ -679,6 +1394,7 @@ export function HomepageBuilder() {
               <AdminInput label="How many products" value={String(row.limit)} onChange={(value) => update({ limit: Number(value.replace(/[^\d]/g, "")) || 10 })} />
               <AdminInput label="View-all link" value={row.href} onChange={(href) => update({ href })} />
             </div>
+            <HeadingStyleControls heading={row.heading} onChange={(heading) => update({ heading })} />
             {row.mode === "custom" && (
               <div>
                 <div className="mb-2 flex items-center justify-between">
@@ -732,7 +1448,7 @@ export function HomepageBuilder() {
             </div>
             <AdminInput label="Caption" value={row.caption} onChange={(caption) => update({ caption })} />
             <ImageInput label="Banner image" value={row.image} onChange={(image) => update({ image })} hint="Any size is fine — preview shows the whole image." />
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               <AdminInput label="Banner height (px)" value={String(row.height)} onChange={(value) => update({ height: Math.max(120, Number(value.replace(/[^\d]/g, "")) || 220) })} />
               <label className="block">
                 <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Image fit</span>
@@ -741,15 +1457,398 @@ export function HomepageBuilder() {
                   <option value="contain">Show full image (contain)</option>
                 </select>
               </label>
+              <label className="block">
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                  Image opacity · {row.imageOpacity ?? 100}%
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={row.imageOpacity ?? 100}
+                  onChange={(event) => update({ imageOpacity: Number(event.target.value) })}
+                  aria-label="Banner row image opacity"
+                  className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600"
+                />
+                <span className="mt-1 block text-[10px] text-ink-400">100% shows the image fully; lower dims it behind the text.</span>
+              </label>
             </div>
             {row.image && (
               <div className="overflow-hidden rounded-xl border border-ink-100 bg-ink-50" style={{ height: `${Math.min(row.height, 260)}px` }}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of admin-supplied URL */}
-                <img src={row.image} alt="" className={cn("h-full w-full", row.fit === "contain" ? "object-contain" : "object-cover")} />
+                <img
+                  src={row.image}
+                  alt=""
+                  style={{
+                    opacity: (row.imageOpacity ?? 100) < 100 ? Math.max(0, row.imageOpacity ?? 100) / 100 : undefined,
+                  }}
+                  className={cn("h-full w-full", row.fit === "contain" ? "object-contain" : "object-cover")}
+                />
               </div>
             )}
           </div>
         );
+      case "promo":
+        return (
+          <div className="space-y-3">
+            <div>
+              <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Layout</span>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    { value: "full", label: "Full-width banner image", hint: "One wide photo with the headline laid over it." },
+                    {
+                      value: "split",
+                      label: "Half image + half product info",
+                      hint: "Product photo on one side, live price, rating and specs on the other.",
+                    },
+                  ] as const
+                ).map((option) => {
+                  const active = row.layout === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => update({ layout: option.value })}
+                      aria-pressed={active}
+                      className={cn(
+                        "rounded-xl border p-2.5 text-left transition",
+                        active ? "border-[#ef4a23] bg-[#fff4ed]" : "border-ink-200 bg-white hover:border-brand-300"
+                      )}
+                    >
+                      <span className={cn("flex items-center gap-1.5 text-[12px] font-bold", active ? "text-[#bd330b]" : "text-ink-800")}>
+                        {active ? <Check size={13} /> : <ImageIcon size={13} />} {option.label}
+                      </span>
+                      <span className="mt-0.5 block text-[10.5px] leading-relaxed text-ink-500">{option.hint}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <AdminInput label="Eyebrow" value={row.eyebrow} onChange={(eyebrow) => update({ eyebrow })} />
+              <AdminInput label="Title" value={row.title} onChange={(title) => update({ title })} />
+              <AdminInput label="Description" value={row.description} onChange={(description) => update({ description })} />
+              <AdminInput label="Button text" value={row.cta} onChange={(cta) => update({ cta })} placeholder="Shop now" />
+              <AdminInput label="Link" value={row.href} onChange={(href) => update({ href })} placeholder="/products" />
+              <label className="block">
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Text theme</span>
+                <select
+                  value={row.theme}
+                  onChange={(event) => update({ theme: event.target.value as "dark" | "light" })}
+                  className="field h-9 w-full py-0 text-[12.5px]"
+                >
+                  <option value="dark">Light text on dark overlay</option>
+                  <option value="light">Dark text on light overlay</option>
+                </select>
+              </label>
+            </div>
+            <ImageInput
+              label={row.layout === "split" ? "Image (optional)" : "Banner image"}
+              value={row.image}
+              onChange={(image) => update({ image })}
+              hint={
+                row.layout === "split"
+                  ? "Leave empty to use the featured product's photo. Wide photos work best."
+                  : "Upload a wide photo — a full-width banner looks best at 1600px or wider."
+              }
+            />
+            {row.layout === "split" && (
+              <div>
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                  Featured product · powers the info panel
+                </span>
+                <ProductPicker
+                  options={allProductOptions}
+                  value={row.productId}
+                  onChange={(productId) => update({ productId })}
+                  emptyLabel="No product — text only"
+                />
+                <p className="mt-1 text-[10px] text-ink-400">
+                  Price, rating, stock and the product photo come straight from the catalog; title and description stay
+                  as you typed them above.
+                </p>
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                  Headline size · {row.fontSize}px (50 minimum)
+                </span>
+                <input
+                  type="range"
+                  min={MIN_TITLE_FONT_SIZE}
+                  max={MAX_TITLE_FONT_SIZE}
+                  step={1}
+                  value={row.fontSize}
+                  onChange={(event) => update({ fontSize: clampTitleFontSize(Number(event.target.value)) })}
+                  aria-label="Promo headline size"
+                  className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600"
+                />
+                <span className="mt-1 block text-[10px] text-ink-400">
+                  Shows at the full size on tablet and desktop; phones scale down automatically.
+                </span>
+              </label>
+              {row.layout === "full" && (
+                <AdminInput
+                  label="Banner height (px)"
+                  value={String(row.height)}
+                  onChange={(value) => update({ height: Math.max(220, Number(value.replace(/[^\d]/g, "")) || 360) })}
+                />
+              )}
+            </div>
+            {row.layout === "full" && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                    Image opacity · {row.imageOpacity ?? 100}%
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={row.imageOpacity ?? 100}
+                    onChange={(event) => update({ imageOpacity: Number(event.target.value) })}
+                    aria-label="Promo banner image opacity"
+                    className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600"
+                  />
+                </label>
+                {row.image && (
+                  <div className="relative h-24 overflow-hidden rounded-xl border border-ink-100 bg-ink-900">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of admin-supplied URL */}
+                    <img
+                      src={row.image}
+                      alt=""
+                      style={{ opacity: (row.imageOpacity ?? 100) < 100 ? Math.max(0, row.imageOpacity ?? 100) / 100 : undefined }}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+            <p className="rounded-lg bg-ink-50 px-3 py-2 text-[10.5px] leading-relaxed text-ink-500">
+              Full width: one image across the homepage with the text over it. Half & half: the photo sits beside a
+              product panel with the live price, rating, stock and Add to cart button.
+            </p>
+          </div>
+        );
+      case "slider":
+        return (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <AdminInput label="Eyebrow" value={row.eyebrow} onChange={(eyebrow) => update({ eyebrow })} />
+              <AdminInput label="Title" value={row.title} onChange={(title) => update({ title })} />
+              <AdminInput label="Description" value={row.description} onChange={(description) => update({ description })} />
+              <label className="block">
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Slider source</span>
+                <select
+                  value={row.source}
+                  onChange={(event) => update({ source: event.target.value as "category" | "custom" })}
+                  className="field h-9 w-full py-0 text-[12.5px]"
+                >
+                  <option value="category">Whole category</option>
+                  <option value="custom">Pick products myself</option>
+                </select>
+              </label>
+              <AdminInput
+                label="How many products"
+                value={String(row.limit)}
+                onChange={(value) => update({ limit: Math.max(1, Number(value.replace(/[^\d]/g, "")) || 10) })}
+              />
+              <AdminInput label="View-all link" value={row.href} onChange={(href) => update({ href })} />
+              <AdminInput label="View-all label" value={row.linkLabel} onChange={(linkLabel) => update({ linkLabel })} />
+            </div>
+            <HeadingStyleControls heading={row.heading} onChange={(heading) => update({ heading })} />
+            {row.source === "category" ? (
+              <label className="block">
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Category</span>
+                <select
+                  value={row.categorySlug}
+                  onChange={(event) => update({ categorySlug: event.target.value })}
+                  className="field h-9 w-full py-0 text-[12.5px]"
+                >
+                  <option value="">All products</option>
+                  {categoryOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                      {option.sub ? ` — ${option.sub}` : ""}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-[10.5px] text-ink-400">
+                  New products added to the catalog under this category appear in the slider automatically.
+                </span>
+              </label>
+            ) : (
+              <div>
+                <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                  Picked products ({row.productIds.length})
+                </span>
+                <CheckboxList
+                  options={allProductOptions}
+                  selected={row.productIds}
+                  searchable
+                  onToggle={(value) => update({ productIds: toggleIn(row.productIds, value) })}
+                  emptyLabel="Nothing picked yet — tick the products you want in the slider."
+                />
+              </div>
+            )}
+            <p className="rounded-lg bg-ink-50 px-3 py-2 text-[10.5px] leading-relaxed text-ink-500">
+              A horizontally scrolling row of product cards with arrows on desktop. Admin order is kept: use the
+              category feed or hand-pick exactly which products show, and how many.
+            </p>
+          </div>
+        );
+      case "builders": {
+        const patchItem = (id: string, patch: Partial<BuilderItem>) =>
+          update({ items: row.items.map((item) => (item.id === id ? { ...item, ...patch } : item)) });
+        const addItem = () => {
+          const item: BuilderItem = {
+            id: contentId("build"),
+            title: "New build card",
+            text: "",
+            mediaType: "image",
+            media: "",
+            poster: "",
+            cta: "Explore",
+            href: "/builder",
+            tags: [],
+            mediaOpacity: 100,
+          };
+          update({ items: [...row.items, item] });
+        };
+        const duplicateItem = (id: string) => {
+          const index = row.items.findIndex((item) => item.id === id);
+          if (index < 0) return;
+          const items = [...row.items];
+          items.splice(index + 1, 0, { ...row.items[index], id: contentId("build") });
+          update({ items });
+        };
+        return (
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <AdminInput label="Eyebrow" value={row.eyebrow} onChange={(eyebrow) => update({ eyebrow })} />
+              <AdminInput label="Title" value={row.title} onChange={(title) => update({ title })} />
+            </div>
+            <AdminInput label="Description" value={row.description} onChange={(description) => update({ description })} />
+            <HeadingStyleControls heading={row.heading} onChange={(heading) => update({ heading })} />
+            <div className="flex items-center justify-between">
+              <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                Build cards ({row.items.length})
+              </span>
+              <button type="button" onClick={addItem} className="inline-flex items-center gap-1 rounded-lg border border-ink-200 px-2.5 py-1.5 text-[11px] font-bold text-ink-700 hover:border-brand-300 hover:text-brand-700">
+                <Plus size={12} /> Add card
+              </button>
+            </div>
+            <div className="space-y-2">
+              {row.items.map((item, index) => (
+                <div key={item.id} className="space-y-2 rounded-xl border border-ink-100 bg-ink-50/40 p-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-ink-400">#{index + 1}</span>
+                    <span className="flex-1 truncate text-[12px] font-bold text-ink-800">{item.title || "Untitled card"}</span>
+                    <span className="shrink-0 rounded-md bg-white px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-ink-400">{item.mediaType}</span>
+                    <button type="button" aria-label="Duplicate build card" onClick={() => duplicateItem(item.id)} className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 hover:bg-ink-100" title="Duplicate">
+                      <Copy size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Delete build card"
+                      onClick={() => update({ items: row.items.filter((entry) => entry.id !== item.id) })}
+                      className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <AdminInput label="Title" value={item.title} onChange={(title) => patchItem(item.id, { title })} />
+                    <AdminInput label="Text" value={item.text} onChange={(text) => patchItem(item.id, { text })} />
+                    <AdminInput label="Button text" value={item.cta} onChange={(cta) => patchItem(item.id, { cta })} />
+                    <AdminInput label="Link" value={item.href} onChange={(href) => patchItem(item.id, { href })} placeholder="/builder" />
+                    <AdminInput
+                      label="Tags (comma separated)"
+                      value={item.tags.join(", ")}
+                      onChange={(value) => patchItem(item.id, { tags: value.split(",").map((tag) => tag.trim()).filter(Boolean) })}
+                    />
+                    <label className="block">
+                      <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Media type</span>
+                      <select
+                        value={item.mediaType}
+                        onChange={(event) => patchItem(item.id, { mediaType: event.target.value as BuilderItem["mediaType"] })}
+                        className="field h-9 w-full py-0 text-[12.5px]"
+                      >
+                        <option value="image">Image</option>
+                        <option value="video">Video</option>
+                      </select>
+                    </label>
+                  </div>
+                  <MediaInput
+                    label={item.mediaType === "video" ? "Video file or link" : "Image file or link"}
+                    value={item.media}
+                    onChange={(media) => patchItem(item.id, { media })}
+                    onVideoDetected={() => patchItem(item.id, { mediaType: "video" })}
+                    hint="Upload from your desktop (video up to 100 MB) or paste a URL."
+                  />
+                  {item.mediaType === "video" && (
+                    <MediaInput label="Poster image (optional)" value={item.poster} onChange={(poster) => patchItem(item.id, { poster })} />
+                  )}
+                  <label className="block">
+                    <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                      Media opacity · {item.mediaOpacity ?? 100}%
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={item.mediaOpacity ?? 100}
+                      onChange={(event) => patchItem(item.id, { mediaOpacity: Number(event.target.value) })}
+                      aria-label="Build card media opacity"
+                      className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600"
+                    />
+                    <span className="mt-1 block text-[10px] text-ink-400">Applies to this card&apos;s image or video.</span>
+                  </label>
+                  {item.media && (
+                    <div className="overflow-hidden rounded-lg border border-ink-100 bg-ink-900">
+                      {item.mediaType === "video" ? (
+                        <video
+                          src={item.media}
+                          poster={item.poster || undefined}
+                          style={{
+                            opacity: (item.mediaOpacity ?? 100) < 100 ? Math.max(0, item.mediaOpacity ?? 100) / 100 : undefined,
+                          }}
+                          className="h-28 w-full object-cover"
+                          muted
+                          loop
+                          playsInline
+                          controls
+                          preload="metadata"
+                        />
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element -- admin preview of admin-supplied URL
+                        <img
+                          src={item.media}
+                          alt=""
+                          style={{
+                            opacity: (item.mediaOpacity ?? 100) < 100 ? Math.max(0, item.mediaOpacity ?? 100) / 100 : undefined,
+                          }}
+                          className="h-28 w-full object-cover"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {row.items.length === 0 && (
+                <p className="rounded-xl border border-dashed border-ink-200 p-4 text-center text-[11.5px] text-ink-400">
+                  No build cards yet — add one to show it on the homepage.
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      }
       case "brands":
         return (
           <div className="space-y-3">
@@ -758,6 +1857,7 @@ export function HomepageBuilder() {
               <AdminInput label="Title" value={row.title} onChange={(title) => update({ title })} />
             </div>
             <AdminInput label="Description" value={row.description} onChange={(description) => update({ description })} />
+            <HeadingStyleControls heading={row.heading} onChange={(heading) => update({ heading })} />
             <CheckboxList
               options={brandOptions}
               selected={row.brandSlugs}
@@ -770,7 +1870,7 @@ export function HomepageBuilder() {
     }
   };
 
-  const addButtons: HomeRowType[] = ["hero", "why", "categories", "products", "banner", "brands"];
+  const addButtons: HomeRowType[] = ["hero", "why", "categories", "products", "banner", "promo", "slider", "builders", "brands"];
 
   return (
     <div className="space-y-5">
@@ -784,6 +1884,14 @@ export function HomepageBuilder() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGalleryOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-[11.5px] font-bold text-brand-700 transition hover:border-brand-300 hover:bg-brand-100"
+          >
+            <LayoutTemplate size={13} /> Design gallery
+            <span className="rounded-md bg-white px-1.5 py-0.5 text-[9.5px] font-bold text-brand-700">{HOME_LAYOUTS.length}</span>
+          </button>
           <Link
             href="/"
             target="_blank"
@@ -845,6 +1953,9 @@ export function HomepageBuilder() {
                     </button>
                     <button type="button" aria-label="Move row down" disabled={index === rows.length - 1} onClick={() => moveRow(row.id, 1)} className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 disabled:opacity-30 disabled:hover:bg-transparent">
                       <ArrowDown size={13} />
+                    </button>
+                    <button type="button" aria-label="Duplicate row" onClick={() => duplicateRow(row.id)} className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100" title="Duplicate row">
+                      <Copy size={13} />
                     </button>
                     <button type="button" aria-label={row.visible ? "Hide row" : "Show row"} onClick={() => toggleRow(row.id)} className={cn("grid h-7 w-7 place-items-center rounded-lg transition hover:bg-ink-100", row.visible ? "text-brand-600" : "text-ink-300")}>
                       {row.visible ? <Eye size={13} /> : <EyeOff size={13} />}
@@ -925,6 +2036,20 @@ export function HomepageBuilder() {
           </div>
         </div>
       )}
+
+      {appliedLayout && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-100 bg-emerald-50 px-3.5 py-2.5 text-[12px] font-semibold text-emerald-700">
+          <span>
+            Layout “{appliedLayout}” is staged with your existing content. Edit any row, then press Save changes to
+            publish it.
+          </span>
+          <button type="button" onClick={() => setAppliedLayout(null)} aria-label="Dismiss" className="text-emerald-500 hover:text-emerald-700">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {galleryOpen && <LayoutGallery onClose={() => setGalleryOpen(false)} onApply={applyLayout} />}
     </div>
   );
 }

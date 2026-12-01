@@ -7,8 +7,8 @@
   --color-brand-200: #fec9aa;
   --color-brand-300: #fda674;
   --color-brand-400: #fb7c3c;
-  --color-brand-500: #f2591c;
-  --color-brand-600: #e4430f;
+  --color-brand-500: #ef4a23;
+  --color-brand-600: #d63d18;
   --color-brand-700: #bd330b;
   --color-brand-800: #972b0f;
   --color-brand-900: #7a2610;
@@ -54,12 +54,17 @@
   --shadow-lift: 0 12px 40px -14px rgba(0, 38, 175, 0.42);
 
   --animate-marquee: marquee 26s linear infinite;
+  --animate-marquee-pass: marquee-pass 26s linear infinite;
   --animate-float: float 6s ease-in-out infinite;
   --animate-glow: glow 4s ease-in-out infinite;
 
   @keyframes marquee {
     from { transform: translateX(0); }
     to { transform: translateX(-50%); }
+  }
+  @keyframes marquee-pass {
+    from { transform: translateX(100cqw); }
+    to { transform: translateX(-100%); }
   }
   @keyframes float {
     0%, 100% { transform: translateY(0); }
@@ -358,6 +363,7 @@ button:disabled,
   .builder-shine::after,
   .builder-icon,
   .animate-marquee,
+  .animate-marquee-pass,
   .animate-float,
   .animate-glow,
   .animate-mega-in,
@@ -369,6 +375,191 @@ button:disabled,
 @keyframes dm-icon-float {
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-3px); }
+}
+@keyframes dm-tile-in {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.dm-tile-in { animation: dm-tile-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Storefront hover effects.
+   Tailwind's hover:/group-hover: variants are wrapped in @media (hover: hover), which is false on
+   touch laptops and hybrid displays — so these effects are plain :hover rules here instead.
+   Image zoom / overlay hiding only switch on when a real mouse is present (media query or the
+   data-dm-mouse flag set from pointer events), so touch taps never leave cards zoomed. */
+.pc-card {
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.pc-card:hover,
+.pc-card:focus-within {
+  transform: translateY(-4px);
+  border-color: #ef4a23;
+  box-shadow: 0 20px 45px -20px rgba(239, 74, 35, 0.35);
+}
+
+.pc-img {
+  transition: transform 0.5s ease, opacity 0.4s ease;
+}
+.pc-img-alt {
+  opacity: 0;
+}
+.pc-card:hover .pc-img-alt,
+.pc-card:focus-within .pc-img-alt {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pc-card:hover .pc-img,
+  .pc-card:focus-within .pc-img {
+    transform: scale(1.08);
+  }
+}
+html[data-dm-mouse] .pc-card:hover .pc-img,
+html[data-dm-mouse] .pc-card:focus-within .pc-img {
+  transform: scale(1.08);
+}
+
+.pc-actions {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+@media (hover: hover) {
+  .pc-actions {
+    opacity: 0;
+    transform: translateX(8px);
+    pointer-events: none;
+  }
+}
+html[data-dm-mouse] .pc-actions {
+  opacity: 0;
+  transform: translateX(8px);
+  pointer-events: none;
+}
+.pc-card:hover .pc-actions,
+.pc-card:focus-within .pc-actions {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.pc-btn {
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+}
+.pc-btn:hover,
+.pc-btn:focus-visible {
+  transform: translateY(-2px);
+  border-color: #ef4a23 !important;
+  background-color: #ef4a23 !important;
+  color: #fff !important;
+}
+.pc-tip {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.pc-btn:hover .pc-tip,
+.pc-btn:focus-visible .pc-tip {
+  opacity: 1;
+}
+
+.pc-cart:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(0.96);
+  box-shadow: 0 12px 24px -12px rgba(239, 74, 35, 0.95);
+}
+.pc-cart:hover:not(:disabled) .pc-cart-icon {
+  transform: rotate(-6deg);
+}
+
+/* Header action tiles (Wishlist / Compare / Cart / Account). */
+.dm-header-tile {
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+.dm-header-tile:hover,
+.dm-header-tile:focus-visible {
+  color: #ef4a23 !important;
+  background-color: rgba(255, 255, 255, 0.1);
+  transform: translateY(-1px);
+  outline: none;
+}
+
+/* Featured category tiles: a fixed grid with a fixed cell height, so the section keeps its exact
+   size before hydration and when the catalogue count changes (e.g. 15 → 16 categories). */
+.dm-category-section {
+  width: 100%;
+}
+.dm-category-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+.dm-cat-tile {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 76px;
+  min-width: 0;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid #e6ebf1;
+  background: #fff;
+  text-align: center;
+  overflow: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+@media (min-width: 640px) {
+  .dm-category-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .dm-cat-tile {
+    height: 107px;
+    padding: 12px 10px;
+  }
+}
+@media (min-width: 1280px) {
+  .dm-category-tiles {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+.dm-cat-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.dm-cat-tile:hover,
+.dm-cat-tile:focus-visible {
+  transform: translateY(-3px);
+  border-color: #ef4a23;
+  box-shadow: 0 10px 22px rgba(8, 22, 33, 0.09);
+}
+.dm-cat-icon {
+  transition: transform 0.3s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dm-cat-tile:hover .dm-cat-icon,
+  .dm-cat-tile:focus-visible .dm-cat-icon {
+    transform: scale(1.08);
+  }
+}
+html[data-dm-mouse] .dm-cat-tile:hover .dm-cat-icon,
+html[data-dm-mouse] .dm-cat-tile:focus-visible .dm-cat-icon {
+  transform: scale(1.08);
+}
+
+/* Featured category tiles — per-device visibility chosen in the admin. */
+@media (min-width: 1280px) {
+  .fc-off-desktop { display: none; }
+}
+@media (min-width: 1024px) and (max-width: 1279.98px) {
+  .fc-off-notebook { display: none; }
+}
+@media (min-width: 768px) and (max-width: 1023.98px) {
+  .fc-off-tablet { display: none; }
+}
+@media (max-width: 767.98px) {
+  .fc-off-mobile { display: none; }
 }
 @keyframes dm-icon-pulse {
   0%, 100% { transform: scale(1); }
@@ -393,6 +584,7 @@ button:disabled,
   .dm-icon-pulse,
   .dm-icon-bounce,
   .dm-icon-glow,
+  .dm-tile-in,
   .auth-anim,
   .auth-gradient,
   .auth-orb,
@@ -443,4 +635,64 @@ button:disabled,
   transform: translateY(-2px);
   box-shadow: 0 18px 34px -22px rgba(11, 18, 36, 0.35);
   border-color: var(--color-brand-200);
+}
+
+@keyframes welcome-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes welcome-lift {
+  from { opacity: 0; transform: translateY(28px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes welcome-letter {
+  from { opacity: 0; transform: translateY(20px) rotateX(50deg); }
+  to { opacity: 1; transform: translateY(0) rotateX(0); }
+}
+@keyframes welcome-shimmer { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }
+@keyframes welcome-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes welcome-spark {
+  0% { opacity: 0; transform: translateY(12px) scale(0.6); }
+  25% { opacity: 0.9; }
+  100% { opacity: 0; transform: translateY(-120px) scale(1); }
+}
+@keyframes welcome-out {
+  to { opacity: 0; transform: scale(1.03); visibility: hidden; }
+}
+
+.welcome-overlay { animation: welcome-fade 0.35s ease-out both; }
+.welcome-overlay.is-leaving { animation: welcome-out 0.5s cubic-bezier(0.4, 0, 1, 1) both; }
+.welcome-card { animation: welcome-lift 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.welcome-letter {
+  display: inline-block;
+  background: linear-gradient(100deg, rgba(255,255,255,0.75) 20%, #ffffff 40%, var(--color-brand-200) 55%, rgba(255,255,255,0.75) 70%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation:
+    welcome-letter 0.6s cubic-bezier(0.22, 1, 0.36, 1) both,
+    welcome-shimmer 3.2s linear infinite;
+}
+.welcome-shimmer {
+  background: linear-gradient(100deg, rgba(255,255,255,0.75) 20%, #ffffff 40%, var(--color-brand-200) 55%, rgba(255,255,255,0.75) 70%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: welcome-shimmer 3.2s linear infinite;
+}
+.welcome-line { transform-origin: left center; animation: welcome-line 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both; }
+.welcome-spark { animation: welcome-spark 2.6s ease-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-overlay,
+  .welcome-card,
+  .welcome-letter,
+  .welcome-shimmer,
+  .welcome-line,
+  .welcome-spark {
+    animation: none !important;
+    color: inherit;
+    background: none;
+    -webkit-background-clip: initial;
+    background-clip: initial;
+  }
 }

@@ -1,107 +1,135 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Check, Info, KeyRound, ShieldCheck, Trash2, User, UserPlus } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Check, Info, KeyRound, Loader2, ShieldCheck, Trash2, User, UserPlus } from "lucide-react";
 import { AdminCard, AdminInput } from "./ui";
-import { getCurrentUser, getUsers, saveUsers, type AdminRole, type AdminUser } from "@/lib/admin-auth";
+import { useAuth } from "@/components/auth-provider";
+import { apiFetch } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+
+type AdminRole = "admin" | "editor";
+
+type TeamMember = {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: AdminRole;
+  status: "active" | "blocked";
+  createdAt: string;
+};
 
 const ROLE_LABEL: Record<AdminRole, string> = { admin: "Admin", editor: "Editor" };
 
 export function AccountEditor() {
-  const [users, setUsers] = useState<AdminUser[]>(() => getUsers());
+  const { user } = useAuth();
+  const [users, setUsers] = useState<TeamMember[]>([]);
+  const [loading, setLoading] = useState(true);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [addUsername, setAddUsername] = useState("");
+  const [addName, setAddName] = useState("");
+  const [addEmail, setAddEmail] = useState("");
   const [addPassword, setAddPassword] = useState("");
   const [addRole, setAddRole] = useState<AdminRole>("editor");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const current = getCurrentUser() ?? users[0];
+  const load = useCallback(async () => {
+    try {
+      const body = await apiFetch<{ users: TeamMember[] }>("/api/admin/users");
+      setUsers(body.users);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load team members.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const commit = (next: AdminUser[]) => {
-    setUsers(next);
-    saveUsers(next);
-  };
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch of team members
+    void load();
+  }, [load]);
 
-  const changePassword = (event: FormEvent) => {
+  const changePassword = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
     setSaved("");
-    if (currentPassword !== current.password) {
-      setError("Your current password is incorrect.");
-      return;
-    }
-    if (newPassword.length < 6) {
-      setError("New password must be at least 6 characters long.");
+    if (newPassword.length < 8) {
+      setError("New password must be at least 8 characters long.");
       return;
     }
     if (newPassword !== confirmPassword) {
       setError("New passwords do not match.");
       return;
     }
-    commit(users.map((user) => (user.username === current.username ? { ...user, password: newPassword } : user)));
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setSaved("Password updated. Use it next time you sign in.");
+    setBusy(true);
+    try {
+      await apiFetch("/api/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setSaved("Password updated. Use it next time you sign in.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not update the password.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const addUser = (event: FormEvent) => {
+  const addUser = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
     setSaved("");
-    const username = addUsername.trim();
-    if (username.length < 3) {
-      setError("Username must be at least 3 characters long.");
-      return;
+    setBusy(true);
+    try {
+      await apiFetch<{ id: string }>("/api/admin/users", {
+        method: "POST",
+        body: JSON.stringify({ name: addName, email: addEmail, password: addPassword, role: addRole }),
+      });
+      await load();
+      setSaved(`Team member “${addName.trim()}” added as ${ROLE_LABEL[addRole]}.`);
+      setAddName("");
+      setAddEmail("");
+      setAddPassword("");
+      setAddRole("editor");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not add the team member.");
+    } finally {
+      setBusy(false);
     }
-    if (users.some((user) => user.username === username)) {
-      setError(`“${username}” is already taken.`);
-      return;
-    }
-    if (addPassword.length < 6) {
-      setError("Password must be at least 6 characters long.");
-      return;
-    }
-    commit([...users, { username, password: addPassword, role: addRole }]);
-    setAddUsername("");
-    setAddPassword("");
-    setAddRole("editor");
-    setSaved(`User “${username}” added as ${ROLE_LABEL[addRole]}.`);
   };
 
-  const changeRole = (username: string, role: AdminRole) => {
+  const changeRole = async (member: TeamMember, role: AdminRole) => {
     setError("");
     setSaved("");
-    if (role !== "admin" && users.filter((user) => user.role === "admin").length === 1) {
-      const target = users.find((user) => user.username === username);
-      if (target?.role === "admin") {
-        setError("Keep at least one Admin account.");
-        return;
-      }
+    try {
+      await apiFetch("/api/admin/users", {
+        method: "PATCH",
+        body: JSON.stringify({ id: member.id, role }),
+      });
+      setUsers((entries) => entries.map((entry) => (entry.id === member.id ? { ...entry, role } : entry)));
+      setSaved(`“${member.name}” is now ${ROLE_LABEL[role]}.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not change the role.");
     }
-    commit(users.map((user) => (user.username === username ? { ...user, role } : user)));
-    setSaved(`“${username}” is now ${ROLE_LABEL[role]}.`);
   };
 
-  const removeUser = (username: string) => {
+  const removeUser = async (member: TeamMember) => {
     setError("");
     setSaved("");
-    if (username === current.username) {
-      setError("You cannot delete the account you are signed in with.");
-      return;
+    if (!window.confirm(`Delete user “${member.name}”? They will lose dashboard access immediately.`)) return;
+    try {
+      await apiFetch(`/api/admin/users?id=${encodeURIComponent(member.id)}`, { method: "DELETE" });
+      setUsers((entries) => entries.filter((entry) => entry.id !== member.id));
+      setSaved(`User “${member.name}” deleted.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the user.");
     }
-    const target = users.find((user) => user.username === username);
-    if (target?.role === "admin" && users.filter((user) => user.role === "admin").length === 1) {
-      setError("Keep at least one Admin account.");
-      return;
-    }
-    if (!window.confirm(`Delete user “${username}”? They will lose dashboard access immediately.`)) return;
-    commit(users.filter((user) => user.username !== username));
-    setSaved(`User “${username}” deleted.`);
   };
 
   return (
@@ -117,13 +145,13 @@ export function AccountEditor() {
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-2 text-[11px] font-bold text-brand-800 ring-1 ring-brand-100">
           <User size={12} />
-          Signed in as {current.username} · {ROLE_LABEL[current.role]}
+          Signed in as {user?.name ?? "staff"} · {ROLE_LABEL[(user?.role as AdminRole) ?? "editor"]}
         </span>
       </div>
 
       <AdminCard
         title="Your sign-in"
-        description={`Username ${current.username} · role ${ROLE_LABEL[current.role]}. Use the fields below to rotate your password.`}
+        description={`${user?.email ?? ""} · role ${ROLE_LABEL[(user?.role as AdminRole) ?? "editor"]}. Use the fields below to rotate your password.`}
       >
         <form onSubmit={changePassword} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-3">
@@ -144,7 +172,7 @@ export function AccountEditor() {
                 type="password"
                 value={newPassword}
                 onChange={(event) => setNewPassword(event.target.value)}
-                placeholder="Min. 6 characters"
+                placeholder="Min. 8 characters"
                 autoComplete="new-password"
                 className="field h-9 py-0 text-[12.5px]"
               />
@@ -162,7 +190,7 @@ export function AccountEditor() {
             </label>
           </div>
           <div className="flex items-center gap-2">
-            <button type="submit" className="btn btn-primary flex items-center gap-1.5">
+            <button type="submit" disabled={busy} className="btn btn-primary flex items-center gap-1.5 disabled:opacity-60">
               <KeyRound size={13} /> Update password
             </button>
           </div>
@@ -171,52 +199,63 @@ export function AccountEditor() {
 
       <AdminCard
         title="Admin users"
-        description={`${users.length} user${users.length === 1 ? "" : "s"} · ${users.filter((user) => user.role === "admin").length} admin${users.filter((user) => user.role === "admin").length === 1 ? "" : "s"}`}
+        description={`${users.length} user${users.length === 1 ? "" : "s"} · ${users.filter((entry) => entry.role === "admin").length} admin${users.filter((entry) => entry.role === "admin").length === 1 ? "" : "s"}`}
       >
-        <div className="space-y-2">
-          {users.map((user) => (
-            <div
-              key={user.username}
-              className="flex flex-wrap items-center gap-2 rounded-xl border border-ink-100 bg-white px-3 py-2.5"
-            >
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-ink-900 text-[12px] font-extrabold text-white">
-                {user.username.charAt(0).toUpperCase()}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12.5px] font-bold text-ink-900">
-                  {user.username}
-                  {user.username === current.username && <span className="ml-1.5 text-[10px] font-semibold text-ink-400">(you)</span>}
-                </p>
-                <p className="text-[10.5px] text-ink-400">{ROLE_LABEL[user.role]}</p>
+        {loading ? (
+          <p className="flex items-center gap-2 py-4 text-[12px] text-ink-400">
+            <Loader2 size={14} className="animate-spin" /> Loading team members…
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {users.map((member) => (
+              <div
+                key={member.id}
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-ink-100 bg-white px-3 py-2.5"
+              >
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-ink-900 text-[12px] font-extrabold text-white">
+                  {member.name.charAt(0).toUpperCase()}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12.5px] font-bold text-ink-900">
+                    {member.name}
+                    {member.id === user?.id && <span className="ml-1.5 text-[10px] font-semibold text-ink-400">(you)</span>}
+                  </p>
+                  <p className="truncate text-[10.5px] text-ink-400">
+                    {member.email} · {ROLE_LABEL[member.role]}
+                  </p>
+                </div>
+                <select
+                  value={member.role}
+                  onChange={(event) => void changeRole(member, event.target.value as AdminRole)}
+                  disabled={member.id === user?.id}
+                  aria-label={`Role for ${member.name}`}
+                  className="h-8 rounded-lg border border-ink-200 bg-white px-2 text-[11.5px] font-semibold text-ink-700 disabled:opacity-50"
+                >
+                  <option value="admin">Admin</option>
+                  <option value="editor">Editor</option>
+                </select>
+                <button
+                  type="button"
+                  aria-label={`Delete ${member.name}`}
+                  disabled={member.id === user?.id}
+                  onClick={() => void removeUser(member)}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Trash2 size={14} />
+                </button>
               </div>
-              <select
-                value={user.role}
-                onChange={(event) => changeRole(user.username, event.target.value as AdminRole)}
-                aria-label={`Role for ${user.username}`}
-                className="h-8 rounded-lg border border-ink-200 bg-white px-2 text-[11.5px] font-semibold text-ink-700"
-              >
-                <option value="admin">Admin</option>
-                <option value="editor">Editor</option>
-              </select>
-              <button
-                type="button"
-                aria-label={`Delete ${user.username}`}
-                onClick={() => removeUser(user.username)}
-                className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 hover:bg-red-50 hover:text-red-600"
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
 
         <form onSubmit={addUser} className="mt-4 rounded-xl border border-dashed border-ink-200 bg-ink-50/40 p-3.5">
           <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-500">
             <UserPlus size={13} className="text-brand-600" /> Add a user
           </p>
-          <div className="mt-2.5 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
-            <AdminInput label="Username" value={addUsername} onChange={setAddUsername} placeholder="e.g. rafid" />
-            <AdminInput label="Password" value={addPassword} onChange={setAddPassword} placeholder="Min. 6 characters" />
+          <div className="mt-2.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <AdminInput label="Full name" value={addName} onChange={setAddName} placeholder="e.g. Rafid Hasan" />
+            <AdminInput label="Email address" value={addEmail} onChange={setAddEmail} placeholder="name@digitalmartbd.com" />
+            <AdminInput label="Password" value={addPassword} onChange={setAddPassword} placeholder="Min. 8 characters" />
             <label className="block">
               <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Role</span>
               <select
@@ -229,7 +268,7 @@ export function AccountEditor() {
               </select>
             </label>
           </div>
-          <button type="submit" className="btn btn-primary mt-3 flex items-center gap-1.5">
+          <button type="submit" disabled={busy} className="btn btn-primary mt-3 flex items-center gap-1.5 disabled:opacity-60">
             <UserPlus size={13} /> Add user
           </button>
         </form>
@@ -253,8 +292,8 @@ export function AccountEditor() {
         <Info size={13} className="mt-0.5 shrink-0" />
         <span>
           <ShieldCheck size={11} className="mr-0.5 inline text-emerald-500" />
-          Demo-mode security: accounts are kept in this browser&apos;s local storage and are not shared with visitors. A
-          server-side login arrives with the database phase.
+          Staff accounts are stored securely on the server with hashed passwords. New accounts can sign in immediately at
+          /admin/login; deleted or demoted users lose access on their next request.
         </span>
       </p>
     </div>

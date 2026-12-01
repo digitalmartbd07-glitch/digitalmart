@@ -1,21 +1,42 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Clock3, MapPin, PackageCheck, Phone, Truck } from "lucide-react";
-import { useStore } from "@/components/store-provider";
+import { apiFetch } from "@/lib/api-client";
 import { brand } from "@/lib/brand";
 import { formatBDT } from "@/lib/data";
+import { ORDER_STATUS_LABELS, type ClientOrder } from "@/lib/order-types";
 
 function SuccessContent() {
   const params = useSearchParams();
-  const { orders, mounted } = useStore();
   const orderId = params.get("order") ?? "";
-  const order = orders.find((item) => item.id === orderId);
+  const [order, setOrder] = useState<ClientOrder | null>(() => {
+    if (!orderId || typeof window === "undefined") return null;
+    try {
+      const raw = window.sessionStorage.getItem("dm_last_order");
+      if (!raw) return null;
+      const cached = JSON.parse(raw) as ClientOrder;
+      return cached?.orderNumber === orderId ? cached : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(Boolean(orderId));
 
-  if (!mounted) {
+  useEffect(() => {
+    if (!orderId) return;
+    apiFetch<{ order: ClientOrder }>(`/api/orders/track?order=${encodeURIComponent(orderId)}`)
+      .then((body) => setOrder(body.order))
+      .catch(() => {
+        /* guest without a session — the cached snapshot above is enough */
+      })
+      .finally(() => setLoading(false));
+  }, [orderId]);
+
+  if (loading && !order) {
     return <div className="container-page py-10"><div className="mx-auto h-80 max-w-2xl animate-pulse rounded-2xl bg-ink-100" /></div>;
   }
 
@@ -34,9 +55,9 @@ function SuccessContent() {
             <p className="relative mt-1 text-[12px] text-white/60">
               Thank you! We&apos;ve received your order and will call you shortly to confirm it.
             </p>
-            {order && (
+            {orderId && (
               <p className="relative mt-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-[11.5px] font-semibold">
-                Order ID <span className="font-mono text-white">{order.id}</span>
+                Order ID <span className="font-mono text-white">{orderId}</span>
               </p>
             )}
           </div>
@@ -48,13 +69,13 @@ function SuccessContent() {
                   <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-400">
                     <Clock3 size={12} /> Status
                   </p>
-                  <p className="mt-1 text-[12px] font-bold text-ink-900">{order.status}</p>
+                  <p className="mt-1 text-[12px] font-bold text-ink-900">{ORDER_STATUS_LABELS[order.status]}</p>
                 </div>
                 <div className="rounded-xl border border-ink-100 p-3">
                   <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-400">
                     <Truck size={12} /> Payment
                   </p>
-                  <p className="mt-1 text-[12px] font-bold text-ink-900">{order.payment}</p>
+                  <p className="mt-1 text-[12px] font-bold text-ink-900">{order.payment.label}</p>
                 </div>
                 <div className="rounded-xl border border-ink-100 p-3">
                   <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-ink-400">
@@ -82,7 +103,7 @@ function SuccessContent() {
                 {order.items.map((item) => (
                   <li key={item.slug} className="flex items-center gap-3 p-3">
                     <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-ink-100">
-                      <Image src={item.image} alt="" fill sizes="48px" className="object-contain p-1" />
+                      <Image src={item.image || "/images/products/cpu.png"} alt="" fill sizes="48px" className="object-contain p-1" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[11.5px] font-semibold text-ink-800">{item.name}</span>
@@ -100,13 +121,13 @@ function SuccessContent() {
                 </div>
                 {order.discount > 0 && (
                   <div className="flex justify-between text-emerald-600">
-                    <span>Discount</span>
+                    <span>Discount{order.couponCode ? ` (${order.couponCode})` : ""}</span>
                     <span>−{formatBDT(order.discount)}</span>
                   </div>
                 )}
                 <div className="flex justify-between text-ink-500">
                   <span>Delivery</span>
-                  <span>{order.deliveryCharge === 0 ? "Free" : formatBDT(order.deliveryCharge)}</span>
+                  <span>{order.delivery.charge === 0 ? "Free" : formatBDT(order.delivery.charge)}</span>
                 </div>
                 <div className="flex justify-between border-t border-ink-100 pt-1.5 text-[13px] font-bold text-ink-900">
                   <span>Total</span>
@@ -114,11 +135,11 @@ function SuccessContent() {
                 </div>
               </div>
 
-              {order.status === "Awaiting payment verification" && (
+              {order.payment.status === "verifying" && (
                 <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-[11px] leading-relaxed text-amber-800">
                   <p className="font-bold">Payment verification pending</p>
                   <p className="mt-0.5">
-                    We received TrxID <span className="font-mono font-bold">{order.customer.trxId}</span>. Our team will
+                    We received TrxID <span className="font-mono font-bold">{order.payment.trxId}</span>. Our team will
                     verify the payment and confirm your order by phone.
                   </p>
                 </div>
@@ -126,14 +147,15 @@ function SuccessContent() {
             </div>
           ) : (
             <div className="p-6 text-center text-[12px] text-ink-500">
-              We could not find the order details on this device. If you just placed an order, check your phone for the
-              confirmation call. Otherwise, contact support with your order ID.
+              We could not load the order details automatically. Use your order number{" "}
+              <span className="font-mono font-bold text-ink-800">{orderId || "—"}</span> and mobile number on the{" "}
+              <Link href="/track-order" className="font-semibold text-brand-600 hover:underline">tracking page</Link>.
             </div>
           )}
         </div>
 
         <div className="mt-4 flex flex-wrap justify-center gap-2">
-          <Link href="/account/orders" className="btn btn-primary">
+          <Link href={orderId ? `/track-order?order=${encodeURIComponent(orderId)}` : "/track-order"} className="btn btn-primary">
             Track my order
           </Link>
           <Link href="/products" className="btn btn-ghost">

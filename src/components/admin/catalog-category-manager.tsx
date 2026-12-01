@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff, Info, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, Info, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useCatalog } from "@/components/catalog-provider";
 import { catalogId, childCategories, slugify, type CatalogCategory } from "@/lib/catalog";
 import { AdminCard } from "./ui";
@@ -21,14 +21,19 @@ function CategoryRow({
   mainSlug: string;
   subSlug: string;
 }) {
-  const { categories, products, saveCategory, deleteCategory } = useCatalog();
+  const { categories, products, brands, saveCategory, deleteCategory, moveCategory, saveBrand } = useCatalog();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(category.name);
   const [slug, setSlug] = useState(category.slug);
   const [addingChild, setAddingChild] = useState(false);
   const [childName, setChildName] = useState("");
+  const [brandName, setBrandName] = useState("");
 
   const children = childCategories(categories, category.id);
+  const siblings = categories.filter((item) => item.parentId === category.parentId);
+  const siblingIndex = siblings.findIndex((item) => item.id === category.id);
+  const canMoveUp = siblingIndex > 0;
+  const canMoveDown = siblingIndex >= 0 && siblingIndex < siblings.length - 1;
   const maxDepth = depth >= 2;
 
   const directProductCount =
@@ -56,6 +61,61 @@ function CategoryRow({
     hasChildren && depth < 2
       ? `${directProductCount} direct · ${levelTotal} total`
       : `${levelTotal} product${levelTotal === 1 ? "" : "s"}`;
+
+  const assignedBrandSlugs = category.brandSlugs ?? [];
+  const productBrandSlugs =
+    depth === 2
+      ? Array.from(
+          new Set(
+            products
+              .filter(
+                (product) =>
+                  product.category === mainSlug &&
+                  product.subSlug === subSlug &&
+                  product.childSlug === category.slug
+              )
+              .map((product) => product.brand)
+          )
+        )
+      : [];
+  const displayBrandSlugs =
+    depth === 2
+      ? [...assignedBrandSlugs, ...productBrandSlugs.filter((item) => !assignedBrandSlugs.includes(item))]
+      : [];
+  const brandLabel = (brandSlug: string) => brands.find((brand) => brand.slug === brandSlug)?.name ?? brandSlug;
+
+  const addBrand = () => {
+    const trimmed = brandName.trim();
+    if (!trimmed) return;
+    const wantedSlug = slugify(trimmed);
+    const existing = brands.find(
+      (brand) => brand.slug === wantedSlug || brand.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    const brandSlug = existing?.slug || wantedSlug || catalogId("brand");
+    if (!existing) {
+      saveBrand({
+        id: catalogId("brand"),
+        slug: brandSlug,
+        name: trimmed,
+        origin: "",
+        note: "",
+        logo: "",
+        visible: true,
+      });
+    }
+    saveCategory({
+      ...category,
+      brandSlugs: Array.from(new Set([...assignedBrandSlugs, brandSlug])),
+    });
+    setBrandName("");
+  };
+
+  const removeBrand = (brandSlug: string) => {
+    saveCategory({
+      ...category,
+      brandSlugs: assignedBrandSlugs.filter((item) => item !== brandSlug),
+    });
+  };
 
   const commitRename = () => {
     const trimmed = name.trim();
@@ -143,6 +203,33 @@ function CategoryRow({
         <span className="ml-auto flex items-center gap-0.5">
           {!editing && (
             <>
+              <span className="flex flex-col">
+                <button
+                  type="button"
+                  aria-label={`Move ${category.name} up`}
+                  disabled={!canMoveUp}
+                  onClick={() => moveCategory(category.id, -1)}
+                  className={cn(
+                    "grid h-4 w-6 place-items-center rounded-md transition",
+                    canMoveUp ? "text-ink-500 hover:bg-ink-100 hover:text-ink-900" : "cursor-default text-ink-200"
+                  )}
+                >
+                  <ChevronUp size={12} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${category.name} down`}
+                  disabled={!canMoveDown}
+                  onClick={() => moveCategory(category.id, 1)}
+                  className={cn(
+                    "grid h-4 w-6 place-items-center rounded-md transition",
+                    canMoveDown ? "text-ink-500 hover:bg-ink-100 hover:text-ink-900" : "cursor-default text-ink-200"
+                  )}
+                >
+                  <ChevronDown size={12} />
+                </button>
+              </span>
+              <span className="mx-1 h-4 w-px bg-ink-100" />
               <button
                 type="button"
                 role="switch"
@@ -215,6 +302,60 @@ function CategoryRow({
         </div>
       )}
 
+      {depth === 2 && (
+        <div className="mb-1.5 ml-4 flex flex-wrap items-center gap-1 sm:ml-6">
+          <span className="rounded-md bg-ink-100 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-ink-500">
+            Brand
+          </span>
+          {displayBrandSlugs.map((brandSlug) => {
+            const assigned = assignedBrandSlugs.includes(brandSlug);
+            return (
+              <span
+                key={brandSlug}
+                title={assigned ? undefined : "Added automatically by the products in this child category"}
+                className="inline-flex items-center gap-0.5 rounded-md border border-ink-100 bg-white py-0.5 pl-2 pr-1 text-[10.5px] font-medium text-ink-600"
+              >
+                {brandLabel(brandSlug)}
+                {assigned && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${brandLabel(brandSlug)} from ${category.name}`}
+                    onClick={() => removeBrand(brandSlug)}
+                    className="grid h-4 w-4 place-items-center rounded text-ink-400 transition hover:bg-red-50 hover:text-red-600"
+                  >
+                    <X size={10} />
+                  </button>
+                )}
+              </span>
+            );
+          })}
+          {displayBrandSlugs.length === 0 && <span className="text-[10.5px] text-ink-400">None yet</span>}
+          <span className="inline-flex items-center gap-1">
+            <input
+              value={brandName}
+              onChange={(event) => setBrandName(event.target.value)}
+              onKeyDown={(event) => event.key === "Enter" && addBrand()}
+              list={`brand-options-${category.id}`}
+              placeholder="Add brand…"
+              aria-label={`Add brand under ${category.name}`}
+              className="field h-7 w-28 min-w-0 py-0 px-2 text-[10.5px]"
+            />
+            <datalist id={`brand-options-${category.id}`}>
+              {brands.map((brand) => (
+                <option key={brand.id} value={brand.name} />
+              ))}
+            </datalist>
+            <button
+              type="button"
+              onClick={addBrand}
+              className="rounded-md bg-brand-700 px-2 py-1 text-[10.5px] font-bold text-white transition hover:bg-brand-800"
+            >
+              Add
+            </button>
+          </span>
+        </div>
+      )}
+
       {children.map((child) => (
         <CategoryRow
           key={child.id}
@@ -238,6 +379,9 @@ export function CatalogCategoryManager() {
   const childCount = categories.length - mains.length - subs.length;
   const mainSlugs = new Set(mains.map((main) => main.slug));
   const mapped = products.filter((product) => mainSlugs.has(product.category)).length;
+  const mappedBrands = new Set(
+    products.filter((product) => mainSlugs.has(product.category)).map((product) => product.brand)
+  ).size;
   const q = query.trim().toLowerCase();
 
   const filteredTree = (list: CatalogCategory[]): CatalogCategory[] =>
@@ -267,8 +411,9 @@ export function CatalogCategoryManager() {
           <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-600">Catalog</p>
           <h1 className="mt-1 font-display text-[24px] font-extrabold tracking-tight text-ink-900">Categories</h1>
           <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-ink-500">
-            Three levels — Main → Sub → Child. Whatever you add or edit here appears in the header mega menu, shop and
-            homepage.
+            Four levels — Main → Sub → Child → Brand. This tree drives the header cascade menu in the same order; use the
+            up/down arrows to set which category comes first. Add brands under any child category below, or let them
+            come from the products assigned to it.
           </p>
         </div>
         <label className="relative block w-full max-w-xs">
@@ -282,13 +427,14 @@ export function CatalogCategoryManager() {
         </label>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
         {(
           [
             { label: "Main categories", value: mains.length, tone: "bg-brand-700 text-white" },
             { label: "Sub categories", value: subs.length, tone: "bg-brand-100 text-brand-800" },
             { label: "Child categories", value: childCount, tone: "bg-ink-100 text-ink-600" },
             { label: "Products mapped", value: mapped, tone: "bg-emerald-600 text-white" },
+            { label: "Brands", value: mappedBrands, tone: "bg-brand-50 text-brand-700" },
           ] as { label: string; value: number; tone: string }[]
         ).map((item) => (
           <div key={item.label} className="rounded-xl border border-ink-100 bg-white px-3 py-2.5 shadow-sm">

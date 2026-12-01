@@ -22,6 +22,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     title: `${category?.name ?? pretty(slug)} — prices in Bangladesh`,
     description:
       category?.description ?? `Shop ${pretty(slug)} in Bangladesh with genuine warranty and nationwide delivery.`,
+    alternates: { canonical: `/category/${slug}` },
   };
 }
 

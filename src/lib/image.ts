@@ -66,3 +66,25 @@ export async function uploadImageFile(file: File, maxDimension = 1920) {
   }
   return dataUrl;
 }
+
+/** Uploads an image or video to Cloudinary and returns the hosted URL. */
+export async function uploadMediaFile(file: File) {
+  if (!file.type.startsWith("video/")) {
+    return uploadImageFile(file);
+  }
+  const form = new FormData();
+  form.append("file", file, file.name || "video");
+  let body: { url?: string; error?: string; configured?: boolean } = {};
+  try {
+    const response = await fetch("/api/upload", { method: "POST", body: form });
+    body = (await response.json()) as typeof body;
+    if (response.ok && body.url) return body.url;
+  } catch {
+    /* handled below */
+  }
+  throw new Error(
+    body.error === "not_configured"
+      ? "Video uploads need Cloudinary keys in .env.local — paste a video link instead."
+      : "Video upload failed. Try a smaller clip or paste a video link."
+  );
+}

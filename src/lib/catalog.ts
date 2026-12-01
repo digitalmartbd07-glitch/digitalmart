@@ -1,4 +1,4 @@
-import { categories, products } from "@/lib/data";
+import { brands as seedBrands, categories, products } from "@/lib/data";
 import type { Product } from "@/lib/types";
 
 export type StockStatus = "in-stock" | "out-of-stock" | "coming-soon" | "pre-order" | "discontinued";
@@ -18,7 +18,8 @@ export type CatalogProduct = Product & {
   salePrice: number | null;
   rewardPoints: number;
   callForPrice: boolean;
-  banner: { image: string; link: string } | null;
+  banner: { image: string; link: string; opacity?: number } | null;
+  extraOffer?: { amount: number; label: string } | null;
   shortHtml: string;
   longHtml: string;
   adminSpecs: { id: string; name: string; value: string }[];
@@ -32,6 +33,7 @@ export type CatalogCategory = {
   name: string;
   parentId: string | null;
   visible: boolean;
+  brandSlugs?: string[];
 };
 
 export type FilterAttribute = {
@@ -40,10 +42,21 @@ export type FilterAttribute = {
   values: string[];
 };
 
+export type CatalogBrand = {
+  id: string;
+  slug: string;
+  name: string;
+  origin: string;
+  note: string;
+  logo: string;
+  visible: boolean;
+};
+
 export type CatalogState = {
   products: CatalogProduct[];
   categories: CatalogCategory[];
   attributes: FilterAttribute[];
+  brands: CatalogBrand[];
 };
 
 export const CATALOG_STORAGE_KEY = "dm_catalog_v1";
@@ -70,6 +83,7 @@ export function seedCatalog(): CatalogState {
     rewardPoints: Math.round(product.price / 1000),
     callForPrice: false,
     banner: null,
+    extraOffer: null,
     shortHtml: "",
     longHtml: "",
     adminSpecs: product.specs.map((spec, index) => ({
@@ -108,6 +122,24 @@ export function seedCatalog(): CatalogState {
     products: seededProducts,
     categories: seededCategories,
     attributes: seededAttributes,
+    brands: seedBrands.map((brand) => ({
+      id: `brand-${brand.slug}`,
+      slug: brand.slug,
+      name: brand.name,
+      origin: brand.origin,
+      note: brand.note,
+      logo: "",
+      visible: true,
+    })),
+  };
+}
+
+export function normalizeCatalog(state: CatalogState): CatalogState {
+  const seeded = seedCatalog();
+  return {
+    ...state,
+    attributes: Array.isArray(state.attributes) ? state.attributes : seeded.attributes,
+    brands: Array.isArray(state.brands) && state.brands.length > 0 ? state.brands : seeded.brands,
   };
 }
 
@@ -117,7 +149,7 @@ export function loadCatalog(): CatalogState {
     const raw = window.localStorage.getItem(CATALOG_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as CatalogState;
-      if (Array.isArray(parsed.products)) return parsed;
+      if (Array.isArray(parsed.products)) return normalizeCatalog(parsed);
     }
   } catch {
     /* corrupted storage — reseed */

@@ -1,36 +1,35 @@
-"use client";
-
 import Link from "next/link";
-import { useCatalog } from "@/components/catalog-provider";
-import { useSiteSettings } from "@/components/site-settings-provider";
 
-export function ProductBanner({ slug }: { slug: string }) {
-  const { settings } = useSiteSettings();
-  const { products, mounted } = useCatalog();
-  const global = settings.identity.banner;
+export function ProductBanner({
+  image,
+  link,
+  opacity = 100,
+}: {
+  image: string | null;
+  link?: string;
+  opacity?: number;
+}) {
+  if (!image) return null;
 
-  const catalogBanner = mounted ? products.find((product) => product.slug === slug)?.banner ?? null : null;
-  const effective = catalogBanner ?? (global.enabled && global.image ? global : null);
-
-  if (!effective || !effective.image) return null;
-
-  const image = (
+  const banner = (
     // eslint-disable-next-line @next/next/no-img-element -- admin-supplied banner (URL or uploaded data URL)
     <img
-      src={effective.image}
+      src={image}
       alt="Store offer banner"
-      className="h-auto w-full rounded-2xl border border-ink-100 object-cover"
+      loading="lazy"
+      style={opacity < 100 ? { opacity: Math.max(0, opacity) / 100 } : undefined}
+      className="max-h-full w-full object-contain"
     />
   );
 
   return (
-    <div className="mt-3">
-      {effective.link ? (
-        <Link href={effective.link} className="block transition-opacity hover:opacity-90">
-          {image}
+    <div className="mt-5 flex h-[140px] items-center justify-center overflow-hidden rounded-[6px] border border-[#e5e5e5] bg-white p-2 sm:h-[170px]">
+      {link ? (
+        <Link href={link} className="flex h-full w-full items-center justify-center transition-opacity hover:opacity-90">
+          {banner}
         </Link>
       ) : (
-        image
+        banner
       )}
     </div>
   );

@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAuth } from "@/components/auth-provider";
 import {
+  contentId,
   createHomeRow,
   loadContent,
   normalizeContent,
@@ -46,22 +48,48 @@ type ContentValue = ContentState & {
   deleteTeamMember: (id: string) => void;
   moveTeamMember: (id: string, direction: -1 | 1) => void;
   setCommentStatus: (id: string, status: CommentStatus) => void;
+  updateComment: (id: string, patch: Partial<Omit<CommentItem, "id">>) => void;
   deleteComment: (id: string) => void;
+  addReview: (review: Omit<ProductReview, "id" | "date" | "status">) => void;
   setReviewStatus: (id: string, status: CommentStatus) => void;
+  updateReview: (id: string, patch: Partial<Omit<ProductReview, "id">>) => void;
   deleteReview: (id: string) => void;
+  addQuestion: (question: Omit<CustomerQuestion, "id" | "date" | "answer" | "answered" | "approved">) => void;
   answerQuestion: (id: string, answer: string) => void;
+  updateQuestion: (id: string, patch: Partial<Omit<CustomerQuestion, "id">>) => void;
   deleteQuestion: (id: string) => void;
   resetContent: () => void;
 };
 
 const ContentContext = createContext<ContentValue | null>(null);
 
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function notifyStaff(type: "review" | "question" | "review-approved" | "question-answer", payload: Record<string, unknown>) {
+  if (typeof window === "undefined") return;
+  void fetch("/api/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type, ...payload }),
+    keepalive: true,
+  }).catch(() => {
+    /* notification is best-effort — never block the submission */
+  });
+}
 
 
-export function ContentProvider({ children }: { children: ReactNode }) {
+
+export function ContentProvider({
+  children,
+  initialState,
+}: {
+  children: ReactNode;
+  initialState?: ContentState;
+}) {
   const [mounted, setMounted] = useState(false);
-  const [state, setState] = useState<ContentState>(() => seedContent());
+  const [state, setState] = useState<ContentState>(() => initialState ?? seedContent());
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
+  const { user: authUser } = useAuth();
 
   const stateRef = useRef<ContentState>(state);
   const syncReadyRef = useRef(false);
@@ -71,10 +99,30 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pendingPushRef = useRef<ContentState | null>(null);
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- content lives in browser localStorage, load after hydration
-    setState(loadContent());
+  useIsoLayoutEffect(() => {
+    // With server content the first paint already matches the database; only fall back to
+    // localStorage when the page was rendered without Mongo.
+    if (!initialState) setState(loadContent());
     setMounted(true);
+  }, [initialState]);
+
+  useEffect(() => {
+    // Tailwind hover variants are gated behind @media (hover: hover), which hybrid touch laptops report as false.
+    // Flag real mouse use so the card/tile effects and overlay reveal still work there.
+    const root = document.documentElement;
+    if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) root.dataset.dmMouse = "";
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") root.dataset.dmMouse = "";
+    };
+    const onTouchStart = () => {
+      delete root.dataset.dmMouse;
+    };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("touchstart", onTouchStart);
+    };
   }, []);
 
   const pull = useCallback(async (): Promise<PullResult> => {
@@ -101,7 +149,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         if (body.data) {
           const remote = normalizeContent(body.data as Partial<ContentState>);
           saveContent(remote);
-          setState(remote);
+          if (JSON.stringify(remote) !== JSON.stringify(stateRef.current)) setState(remote);
         }
       }
       return "synced";
@@ -150,6 +198,19 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     [flushPush]
   );
 
+  const checkVersion = useCallback(async () => {
+    if (document.visibilityState === "hidden") return;
+    try {
+      const response = await fetch("/api/content/version", { cache: "no-store" });
+      const body = (await response.json()) as { configured?: boolean; updatedAt?: string | null };
+      if (!body.configured || !body.updatedAt) return;
+      if (body.updatedAt === lastAppliedAtRef.current || body.updatedAt === lastPushedAtRef.current) return;
+      await pull();
+    } catch {
+      /* transient network failure — the next tick retries */
+    }
+  }, [pull]);
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -160,15 +221,20 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       }
       syncReadyRef.current = true;
       pollTimerRef.current = setInterval(() => {
-        void pull();
-      }, 3000);
+        void checkVersion();
+      }, 10000);
     })();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkVersion();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
     };
-  }, [pull, pushNow]);
+  }, [pull, pushNow, checkVersion]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -348,17 +414,78 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     [mutate]
   );
 
+  const updateComment = useCallback(
+    (id: string, patch: Partial<Omit<CommentItem, "id">>) =>
+      mutate((previous) => ({
+        ...previous,
+        comments: previous.comments.map((comment) => (comment.id === id ? { ...comment, ...patch } : comment)),
+      })),
+    [mutate]
+  );
+
   const deleteComment = useCallback(
     (id: string) =>
       mutate((previous) => ({ ...previous, comments: previous.comments.filter((comment) => comment.id !== id) })),
     [mutate]
   );
 
+  const addReview = useCallback(
+    (review: Omit<ProductReview, "id" | "date" | "status">) => {
+      const email = review.email ?? authUser?.email ?? "";
+      notifyStaff("review", {
+        productSlug: review.productSlug,
+        productName: review.productName,
+        author: review.author,
+        rating: review.rating,
+        title: review.title,
+        body: review.body,
+        email,
+      });
+      mutate((previous) => ({
+        ...previous,
+        reviews: [
+          {
+            ...review,
+            email: email || undefined,
+            id: contentId("review"),
+            date: new Date().toISOString().slice(0, 10),
+            status: "pending",
+          },
+          ...previous.reviews,
+        ],
+      }));
+    },
+    [mutate, authUser?.email]
+  );
+
   const setReviewStatus = useCallback(
-    (id: string, status: CommentStatus) =>
+    (id: string, status: CommentStatus) => {
+      if (status === "approved") {
+        const review = stateRef.current.reviews.find((entry) => entry.id === id);
+        if (review?.email) {
+          notifyStaff("review-approved", {
+            productSlug: review.productSlug,
+            productName: review.productName,
+            author: review.author,
+            email: review.email,
+            rating: review.rating,
+            title: review.title,
+          });
+        }
+      }
       mutate((previous) => ({
         ...previous,
         reviews: previous.reviews.map((review) => (review.id === id ? { ...review, status } : review)),
+      }));
+    },
+    [mutate]
+  );
+
+  const updateReview = useCallback(
+    (id: string, patch: Partial<Omit<ProductReview, "id">>) =>
+      mutate((previous) => ({
+        ...previous,
+        reviews: previous.reviews.map((review) => (review.id === id ? { ...review, ...patch } : review)),
       })),
     [mutate]
   );
@@ -368,12 +495,64 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     [mutate]
   );
 
+  const addQuestion = useCallback(
+    (question: Omit<CustomerQuestion, "id" | "date" | "answer" | "answered" | "approved">) => {
+      const email = question.email ?? authUser?.email ?? "";
+      notifyStaff("question", {
+        productSlug: question.productSlug,
+        productName: question.productName,
+        author: question.author,
+        question: question.question,
+        email,
+      });
+      mutate((previous) => ({
+        ...previous,
+        questions: [
+          {
+            ...question,
+            email: email || undefined,
+            id: contentId("question"),
+            date: new Date().toISOString().slice(0, 10),
+            answer: "",
+            answered: false,
+            approved: false,
+          },
+          ...previous.questions,
+        ],
+      }));
+    },
+    [mutate, authUser?.email]
+  );
+
   const answerQuestion = useCallback(
-    (id: string, answer: string) =>
+    (id: string, answer: string) => {
+      const question = stateRef.current.questions.find((entry) => entry.id === id);
+      if (question?.email && answer.trim()) {
+        notifyStaff("question-answer", {
+          productSlug: question.productSlug,
+          productName: question.productName,
+          author: question.author,
+          email: question.email,
+          question: question.question,
+          answer,
+        });
+      }
       mutate((previous) => ({
         ...previous,
         questions: previous.questions.map((question) =>
           question.id === id ? { ...question, answer, answered: Boolean(answer.trim()) } : question
+        ),
+      }));
+    },
+    [mutate]
+  );
+
+  const updateQuestion = useCallback(
+    (id: string, patch: Partial<Omit<CustomerQuestion, "id">>) =>
+      mutate((previous) => ({
+        ...previous,
+        questions: previous.questions.map((question) =>
+          question.id === id ? { ...question, ...patch } : question
         ),
       })),
     [mutate]
@@ -416,10 +595,15 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       deleteTeamMember,
       moveTeamMember,
       setCommentStatus,
+      updateComment,
       deleteComment,
+      addReview,
       setReviewStatus,
+      updateReview,
       deleteReview,
+      addQuestion,
       answerQuestion,
+      updateQuestion,
       deleteQuestion,
       resetContent,
     }),
@@ -445,10 +629,15 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       deleteTeamMember,
       moveTeamMember,
       setCommentStatus,
+      updateComment,
       deleteComment,
+      addReview,
       setReviewStatus,
+      updateReview,
       deleteReview,
+      addQuestion,
       answerQuestion,
+      updateQuestion,
       deleteQuestion,
       resetContent,
     ]

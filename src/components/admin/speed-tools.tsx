@@ -12,40 +12,28 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  Zap,
 } from "lucide-react";
 import { clearAnalytics } from "@/lib/analytics";
-import {
-  analyticsStorageStats,
-  assetKey,
-  clearBrowserCache,
-  collectImageAssets,
-  compressImage,
-  compressInlineImages,
-  isInlineAsset,
-  measureImage,
-  readOptimizedMetadata,
-  restorableImageCount,
-  restoreOptimizedImages,
-  saveOptimizedImages,
-  widthForKind,
-  type ImageScan,
-  type OptimizeOptions,
-  type OptimizedMeta,
-} from "@/lib/image-optimizer";
+import { analyticsStorageStats, clearBrowserCache } from "@/lib/image-optimizer";
 import { AdminCard } from "./ui";
 import { cn } from "@/lib/utils";
 
 type Message = { tone: "ok" | "warn" | "bad"; text: string };
 
-const KIND_LABELS: Record<string, string> = {
-  hero: "Hero",
-  banner: "Banner",
-  "product-banner": "Promo banner",
-  product: "Product",
-  logo: "Logo",
-  favicon: "Favicon",
-  post: "Post cover",
-  team: "Team",
+type OptimizeReport = {
+  mongoConfigured: boolean;
+  cloudinaryConfigured: boolean;
+  docs: { id: string; label: string; items: { path: string; bytes: number }[]; bytes: number }[];
+  inlineBytes: number;
+  inlineCount: number;
+  local: {
+    files: number;
+    bytes: number;
+    oversized: { relative: string; bytes: number; width?: number; height?: number; targetWidth: number }[];
+  };
+  hasBackup: boolean;
+  lastRun: { at: string; savedBytes: number; files: number; inline: number } | null;
 };
 
 function formatBytes(bytes: number) {
@@ -61,205 +49,113 @@ function messageTone(tone: Message["tone"]) {
 }
 
 export function ImageOptimizer() {
-  const [assets, setAssets] = useState<ImageScan[]>([]);
-  const [meta, setMeta] = useState<Record<string, OptimizedMeta>>({});
-  const [scanning, setScanning] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [report, setReport] = useState<OptimizeReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<"optimize" | "restore" | null>(null);
+  const [quality, setQuality] = useState(82);
   const [message, setMessage] = useState<Message | null>(null);
-  const [swState, setSwState] = useState<"checking" | "ready" | "unsupported">(() =>
-    typeof navigator !== "undefined" && "serviceWorker" in navigator ? "checking" : "unsupported"
-  );
-  const [options, setOptions] = useState<OptimizeOptions>({
-    productWidth: 640,
-    bannerWidth: 1600,
-    quality: 0.75,
-    format: "webp",
-  });
 
-  useEffect(() => {
-    if (!("serviceWorker" in navigator)) return;
-    let cancelled = false;
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
-    navigator.serviceWorker.ready
-      .then(() => {
-        if (!cancelled) setSwState("ready");
-      })
-      .catch(() => {
-        if (!cancelled) setSwState("unsupported");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const scan = useCallback(async () => {
-    setScanning(true);
-    setMessage(null);
-    setMeta(readOptimizedMetadata());
-    const found = collectImageAssets();
-    const scanned: ImageScan[] = found.map((asset) => ({ ...asset, bytes: 0, width: 0, height: 0 }));
-    setAssets(scanned);
-    for (let index = 0; index < found.length; index += 1) {
-      try {
-        scanned[index] = { ...found[index], ...(await measureImage(found[index].url)) };
-      } catch (error) {
-        scanned[index] = {
-          ...found[index],
-          bytes: 0,
-          width: 0,
-          height: 0,
-          error: error instanceof Error ? error.message : "Unreadable image",
-        };
-      }
-      setAssets([...scanned]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch("/api/admin/optimize", { cache: "no-store" });
+      if (!response.ok) throw new Error("scan_failed");
+      setReport((await response.json()) as OptimizeReport);
+    } catch {
+      setMessage({ tone: "bad", text: "Could not read the media report — try again." });
+    } finally {
+      setLoading(false);
     }
-    setScanning(false);
   }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void scan();
+      void load();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [scan]);
-
-  const usable = assets.filter((asset) => !asset.error);
-  const totalBytes = usable.reduce((sum, asset) => sum + asset.bytes, 0);
-  const optimizedCount = assets.filter((asset) => {
-    const key = assetKey(asset.url);
-    return Boolean(key && meta[key]);
-  }).length;
-  const inlineCount = assets.filter((asset) => isInlineAsset(asset.url)).length;
-  const blockedCount = assets.filter((asset) => asset.error).length;
-  const optimizedKeys = restorableImageCount(meta);
+  }, [load]);
 
   const optimize = async () => {
-    if (busy || scanning) return;
-    const targets = usable.filter((asset) => {
-      if (!isInlineAsset(asset.url) && swState !== "ready") return false;
-      const key = assetKey(asset.url);
-      return Boolean(key && !meta[key]);
-    });
-    if (targets.length === 0) {
-      setMessage({
-        tone: "warn",
-        text:
-          swState === "ready"
-            ? "No new images to compress — restore originals first to re-run."
-            : "Allow service workers in this browser to optimize file images, or restore originals to re-run.",
-      });
+    if (busy) return;
+    const target = report
+      ? `${report.inlineCount} database image${report.inlineCount === 1 ? "" : "s"} (${formatBytes(
+          report.inlineBytes
+        )}) will be stored as hosted WebP files and oversized site images will be recompressed in place.`
+      : "All saved images will be optimised.";
+    if (!window.confirm(`${target}\n\nQuality is kept at ${quality}% so pictures stay sharp. Originals are backed up and can be restored.`)) {
       return;
     }
-    const pathTargets = targets.filter((asset) => !isInlineAsset(asset.url));
-    const inlineTargets = targets.filter((asset) => isInlineAsset(asset.url));
-    const confirmLines = [`Compress ${targets.length} images and store the lighter versions in this browser?`];
-    if (inlineTargets.length > 0) {
-      confirmLines.push(
-        `${inlineTargets.length} inline upload${inlineTargets.length === 1 ? "" : "s"} will be rewritten in browser storage — keep a copy of the original files.`
-      );
-    }
-    if (!window.confirm(confirmLines.join("\n\n"))) return;
-
-    setBusy(true);
+    setBusy("optimize");
     setMessage(null);
-    setProgress({ done: 0, total: targets.length });
-    const entries: { url: string; blob: Blob; type: string; originalBytes: number }[] = [];
-
-    for (let index = 0; index < pathTargets.length; index += 1) {
-      const asset = pathTargets[index];
-      try {
-        const result = await compressImage(asset.url, {
-          maxWidth: widthForKind(asset.kinds[0], options),
-          quality: options.quality,
-          format: options.format,
-        });
-        if (result.bytes < asset.bytes) {
-          entries.push({ url: asset.url, blob: result.blob, type: result.type, originalBytes: asset.bytes });
-        }
-      } catch {
-        /* keep the original when a file cannot be processed */
-      }
-      setProgress({ done: index + 1, total: targets.length });
-    }
-
-    let saved = 0;
-    let before = 0;
-    let after = 0;
-
     try {
-      if (entries.length > 0) {
-        const summary = await saveOptimizedImages(entries);
-        saved += summary.saved;
-        before += summary.before;
-        after += summary.after;
-      }
-      if (inlineTargets.length > 0) {
-        const summary = await compressInlineImages(
-          inlineTargets.map((asset) => ({ url: asset.url, maxWidth: widthForKind(asset.kinds[0], options) })),
-          { quality: options.quality, format: options.format },
-          (done) => setProgress({ done: pathTargets.length + done, total: targets.length })
-        );
-        saved += summary.saved;
-        before += summary.before;
-        after += summary.after;
-      }
+      const response = await fetch("/api/admin/optimize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "optimize", quality }),
+      });
+      const body = (await response.json()) as {
+        error?: string;
+        savedBytes?: number;
+        inline?: number;
+        files?: number;
+        scan?: OptimizeReport;
+      };
+      if (!response.ok) throw new Error(body.error ?? "optimize_failed");
+      if (body.scan) setReport(body.scan);
+      const saved = body.savedBytes ?? 0;
+      setMessage(
+        saved > 0
+          ? {
+              tone: "ok",
+              text: `Saved ${formatBytes(saved)} — ${body.inline ?? 0} database image${
+                body.inline === 1 ? "" : "s"
+              } moved to hosted WebP and ${body.files ?? 0} site file${body.files === 1 ? "" : "s"} recompressed. Pages now load lighter.`,
+            }
+          : { tone: "warn", text: "Everything is already optimised — there was nothing left to shrink." }
+      );
     } catch {
-      setBusy(false);
-      setMessage({ tone: "bad", text: "Could not store the optimized images in this browser." });
-      return;
+      setMessage({ tone: "bad", text: "Optimisation did not finish. Nothing was lost — try again." });
+    } finally {
+      setBusy(null);
     }
-
-    if (saved === 0) {
-      setBusy(false);
-      setMessage({ tone: "warn", text: "Images did not get smaller — try a lower quality or width." });
-      return;
-    }
-
-    setMessage({
-      tone: "ok",
-      text: `Optimized ${saved} image${saved === 1 ? "" : "s"} · ${formatBytes(before)} → ${formatBytes(
-        after
-      )}. Reloading with the lighter files…`,
-    });
-    window.setTimeout(() => window.location.reload(), 1600);
   };
 
   const restore = async () => {
     if (busy) return;
-    if (
-      !window.confirm(
-        "Restore the original image files and remove the optimized copies from this browser? Inline uploads stay compressed."
-      )
-    ) {
+    if (!window.confirm("Restore the original images from the last optimisation? Images optimised since then are reverted too.")) {
       return;
     }
-    setBusy(true);
+    setBusy("restore");
+    setMessage(null);
     try {
-      const removed = await restoreOptimizedImages();
-      setMessage({
-        tone: "ok",
-        text: removed ? `Restored ${removed} original image${removed === 1 ? "" : "s"}. Reloading…` : "No optimized images to restore.",
+      const response = await fetch("/api/admin/optimize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore" }),
       });
-      if (removed) window.setTimeout(() => window.location.reload(), 1200);
-      else setBusy(false);
+      const body = (await response.json()) as { message?: string; ok?: boolean };
+      setMessage({ tone: body.ok ? "ok" : "warn", text: body.message ?? "Restore finished." });
+      await load();
     } catch {
-      setBusy(false);
-      setMessage({ tone: "bad", text: "Could not restore the original images." });
+      setMessage({ tone: "bad", text: "Restore failed — try again." });
+    } finally {
+      setBusy(null);
     }
   };
 
+  const inlineDocs = report?.docs.filter((doc) => doc.items.length > 0) ?? [];
+
   return (
     <AdminCard
-      title="Image optimizer"
-      description="Compress product photos, hero slides, banners, logo and blog covers while keeping a controlled quality — lighter files make every page load faster."
+      title="Image & video optimizer"
+      description="One click removes heavy inline images from the database, stores them as compact WebP files and recompresses oversized site images — every page gets lighter while pictures stay sharp."
       action={
         <div className="flex items-center gap-2">
-          {optimizedKeys > 0 && (
+          {report?.hasBackup && (
             <button
               type="button"
               onClick={() => void restore()}
-              disabled={busy || scanning}
+              disabled={busy !== null || loading}
               className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-ink-700 transition hover:border-red-200 hover:text-red-600 disabled:opacity-60"
             >
               <RotateCcw size={12} /> Restore originals
@@ -267,78 +163,60 @@ export function ImageOptimizer() {
           )}
           <button
             type="button"
-            onClick={() => void scan()}
-            disabled={scanning || busy}
+            onClick={() => void load()}
+            disabled={busy !== null || loading}
             className="inline-flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-ink-700 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-60"
           >
-            <RefreshCw size={12} className={scanning ? "animate-spin" : ""} /> {scanning ? "Scanning…" : "Rescan"}
+            <RefreshCw size={12} className={loading ? "animate-spin" : ""} /> {loading ? "Scanning…" : "Rescan"}
           </button>
         </div>
       }
     >
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-ink-100 bg-white px-3 py-2.5">
-          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Unique images</p>
-          <p className="mt-1 font-display text-[18px] font-extrabold text-ink-900">{assets.length}</p>
-          <p className="text-[10.5px] text-ink-400">Across products, banners &amp; content</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Inline images</p>
+          <p className="mt-1 font-display text-[18px] font-extrabold text-ink-900">{loading ? "…" : report?.inlineCount ?? 0}</p>
+          <p className="text-[10.5px] text-ink-400">
+            {report && report.inlineBytes > 0 ? `${formatBytes(report.inlineBytes)} stored in the database` : "Database is clean"}
+          </p>
         </div>
         <div className="rounded-xl border border-ink-100 bg-white px-3 py-2.5">
-          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Served weight</p>
-          <p className="mt-1 font-display text-[18px] font-extrabold text-ink-900">{scanning ? "…" : formatBytes(totalBytes)}</p>
-          <p className="text-[10.5px] text-ink-400">Files the storefront loads today</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Site images</p>
+          <p className="mt-1 font-display text-[18px] font-extrabold text-ink-900">{loading ? "…" : report?.local.files ?? 0}</p>
+          <p className="text-[10.5px] text-ink-400">
+            {report ? `${formatBytes(report.local.bytes)} in /public · ${report.local.oversized.length} heavy` : "Not scanned yet"}
+          </p>
         </div>
         <div className="rounded-xl border border-ink-100 bg-white px-3 py-2.5">
-          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Optimized</p>
-          <p className="mt-1 font-display text-[18px] font-extrabold text-emerald-600">{optimizedCount}</p>
-          <p className="text-[10.5px] text-ink-400">Served from the local image cache</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Saved so far</p>
+          <p className="mt-1 font-display text-[18px] font-extrabold text-emerald-600">
+            {report?.lastRun ? formatBytes(report.lastRun.savedBytes) : "—"}
+          </p>
+          <p className="text-[10.5px] text-ink-400">
+            {report?.lastRun ? `Last run ${new Date(report.lastRun.at).toLocaleDateString()}` : "No optimisation yet"}
+          </p>
         </div>
         <div className="rounded-xl border border-ink-100 bg-white px-3 py-2.5">
-          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Skipped</p>
-          <p className="mt-1 font-display text-[18px] font-extrabold text-ink-900">{blockedCount}</p>
-          <p className="text-[10.5px] text-ink-400">Unreadable or blocked files</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Delivery</p>
+          <p className="mt-1 font-display text-[18px] font-extrabold text-ink-900">AVIF · WebP</p>
+          <p className="text-[10.5px] text-ink-400">
+            {report?.cloudinaryConfigured ? "Cloudinary + Next Image" : "Local hosting + Next Image"}
+          </p>
         </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border border-ink-100 bg-ink-50/50 px-3 py-2.5">
         <label className="block">
-          <span className="block text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-400">Product width</span>
-          <select
-            value={options.productWidth}
-            onChange={(event) => setOptions((current) => ({ ...current, productWidth: Number(event.target.value) }))}
-            className="field mt-1 h-9 w-[120px] py-0 text-[12px]"
-          >
-            {[480, 640, 800, 1000].map((width) => (
-              <option key={width} value={width}>
-                {width} px
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="block text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-400">Banner width</span>
-          <select
-            value={options.bannerWidth}
-            onChange={(event) => setOptions((current) => ({ ...current, bannerWidth: Number(event.target.value) }))}
-            className="field mt-1 h-9 w-[120px] py-0 text-[12px]"
-          >
-            {[1280, 1600, 1920].map((width) => (
-              <option key={width} value={width}>
-                {width} px
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
           <span className="block text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-400">Quality</span>
           <select
-            value={options.quality}
-            onChange={(event) => setOptions((current) => ({ ...current, quality: Number(event.target.value) }))}
-            className="field mt-1 h-9 w-[130px] py-0 text-[12px]"
+            value={quality}
+            onChange={(event) => setQuality(Number(event.target.value))}
+            className="field mt-1 h-9 w-[170px] py-0 text-[12px]"
           >
             {[
-              { value: 0.65, label: "Lower · 65%" },
-              { value: 0.75, label: "Balanced · 75%" },
-              { value: 0.85, label: "High · 85%" },
+              { value: 75, label: "Smaller · 75%" },
+              { value: 82, label: "Balanced · 82%" },
+              { value: 88, label: "Sharpest · 88%" },
             ].map((item) => (
               <option key={item.value} value={item.value}>
                 {item.label}
@@ -346,54 +224,21 @@ export function ImageOptimizer() {
             ))}
           </select>
         </label>
-        <label className="block">
-          <span className="block text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-400">Format</span>
-          <select
-            value={options.format}
-            onChange={(event) =>
-              setOptions((current) => ({ ...current, format: event.target.value === "jpeg" ? "jpeg" : "webp" }))
-            }
-            className="field mt-1 h-9 w-[120px] py-0 text-[12px]"
-          >
-            <option value="webp">WebP (best)</option>
-            <option value="jpeg">JPEG</option>
-          </select>
-        </label>
-        <div className="ml-auto flex flex-wrap items-center gap-2 pb-0.5">
-          <span className="text-[10.5px] text-ink-500">
-            {scanning
-              ? "Measuring image sizes…"
-              : `${usable.length} readable image${usable.length === 1 ? "" : "s"}${
-                  inlineCount > 0 ? ` · ${inlineCount} inline upload${inlineCount === 1 ? "" : "s"}` : ""
-                }`}
-          </span>
+        <p className="max-w-[320px] pb-1 text-[10.5px] leading-relaxed text-ink-500">
+          82% is visually identical for product photos and banners. Lower it for maximum savings, raise it for extra-sharp
+          artwork.
+        </p>
+        <div className="ml-auto pb-0.5">
           <button
             type="button"
             onClick={() => void optimize()}
-            disabled={scanning || busy || usable.length === 0 || (swState === "unsupported" && inlineCount === 0)}
+            disabled={busy !== null || loading}
             className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-700 to-brand-600 px-3.5 py-2 text-[11.5px] font-bold text-white transition hover:from-brand-800 hover:to-brand-700 disabled:opacity-60"
           >
-            <ImageIcon size={13} /> {busy ? `Compressing ${progress.done}/${progress.total}…` : "Compress & apply"}
+            <Zap size={13} /> {busy === "optimize" ? "Optimising…" : busy === "restore" ? "Restoring…" : "One-click optimize"}
           </button>
         </div>
       </div>
-
-      {busy && progress.total > 0 && (
-        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-ink-100">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-brand-600 to-brand-400 transition-all"
-            style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
-          />
-        </div>
-      )}
-
-      {swState === "unsupported" && (
-        <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-700 ring-1 ring-amber-200">
-          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-          This browser has service workers blocked, so optimized images cannot be served. Allow service workers (or use
-          HTTPS/localhost) and reload.
-        </p>
-      )}
 
       {message && (
         <p className={cn("mt-3 flex items-start gap-1.5 rounded-lg px-3 py-2 text-[11px] font-semibold ring-1", messageTone(message.tone))}>
@@ -406,63 +251,50 @@ export function ImageOptimizer() {
         </p>
       )}
 
-      <div className="mt-3 max-h-[320px] space-y-2 overflow-y-auto pr-1">
-        {!scanning && assets.length === 0 && (
-          <p className="rounded-xl border border-dashed border-ink-200 bg-ink-50/50 px-4 py-6 text-center text-[12px] text-ink-500">
-            No saved images found yet — add products, a logo or a homepage banner first.
-          </p>
-        )}
-        {assets.map((asset) => {
-          const key = assetKey(asset.url);
-          const optimized = key ? meta[key] : undefined;
-          return (
-            <div key={asset.url} className="flex items-center gap-3 rounded-xl border border-ink-100 px-3 py-2">
-              {asset.error ? (
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink-100 text-ink-400">
-                  <ImageIcon size={14} />
-                </span>
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element -- admin preview of admin-supplied image URLs
-                <img src={asset.url} alt="" className="h-9 w-9 shrink-0 rounded-lg border border-ink-100 object-cover" />
-              )}
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[12px] font-bold text-ink-900">{asset.label}</p>
-                <p className="text-[10.5px] text-ink-400">
-                  {asset.width && asset.height ? `${asset.width} × ${asset.height} px` : "Dimensions unavailable"}
-                  {asset.usages > 1 ? ` · used in ${asset.usages} places` : ""}
-                </p>
+      {inlineDocs.length > 0 && (
+        <div className="mt-3 space-y-2">
+          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Heavy images stored in the database</p>
+          {inlineDocs.map((doc) => (
+            <div key={doc.id} className="rounded-xl border border-ink-100 px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[12px] font-bold text-ink-900">{doc.label}</p>
+                <span className="text-[11.5px] font-bold text-amber-600">{formatBytes(doc.bytes)}</span>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {asset.kinds.slice(0, 2).map((kind) => (
-                  <span key={kind} className="rounded-full bg-ink-100 px-1.5 py-0.5 text-[9px] font-bold text-ink-500">
-                    {KIND_LABELS[kind] ?? kind}
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {doc.items.slice(0, 4).map((item) => (
+                  <span key={item.path} className="rounded-full bg-ink-100 px-2 py-0.5 text-[9.5px] font-semibold text-ink-500">
+                    {item.path} · {formatBytes(item.bytes)}
                   </span>
                 ))}
-                {isInlineAsset(asset.url) && (
-                  <span className="rounded-full bg-ink-100 px-1.5 py-0.5 text-[9px] font-bold text-ink-500">Inline</span>
-                )}
-                {optimized && (
-                  <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-600">Optimized</span>
-                )}
-                <span
-                  className={cn(
-                    "w-16 text-right text-[11.5px] font-bold",
-                    asset.error ? "text-red-500" : optimized ? "text-emerald-600" : asset.bytes > 300 * 1024 ? "text-amber-600" : "text-ink-700"
-                  )}
-                >
-                  {asset.error ? "Blocked" : formatBytes(optimized ? optimized.bytes : asset.bytes)}
-                </span>
               </div>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
+
+      {(report?.local.oversized.length ?? 0) > 0 && (
+        <div className="mt-3 space-y-1.5">
+          <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-400">Heaviest site images</p>
+          {report!.local.oversized.map((file) => (
+            <div key={file.relative} className="flex items-center gap-2 rounded-xl border border-ink-100 px-3 py-1.5">
+              <ImageIcon size={13} className="shrink-0 text-ink-400" />
+              <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink-800">{file.relative}</span>
+              <span className="text-[10.5px] text-ink-400">
+                {file.width && file.height ? `${file.width} × ${file.height}` : "size unknown"}
+              </span>
+              <span className={cn("w-16 text-right text-[11.5px] font-bold", file.bytes > 300 * 1024 ? "text-amber-600" : "text-ink-700")}>
+                {formatBytes(file.bytes)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-ink-50 px-3 py-2 text-[10.5px] leading-relaxed text-ink-500">
         <AlertTriangle size={12} className="mt-0.5 shrink-0 text-amber-500" />
-        File images are compressed once into the browser image cache and served for the same URL, so records stay
-        untouched — Restore originals brings them back any time. Inline uploads are rewritten inside browser storage
-        (they also shrink localStorage), so keep a copy of those original files.
+        Database images (popups, banners, logo uploads) are rebuilt as WebP files served from this site, so the storefront
+        stops downloading megabytes of base64 on every visit. Videos keep their original link — Cloudinary videos already
+        stream with automatic quality, and YouTube links stay light. Originals stay in a local backup for Restore.
       </p>
     </AdminCard>
   );

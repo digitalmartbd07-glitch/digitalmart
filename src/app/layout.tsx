@@ -3,11 +3,16 @@ import { Suspense } from "react";
 import { Hind_Siliguri, Inter, Manrope } from "next/font/google";
 import "./globals.css";
 import { StoreProvider } from "@/components/store-provider";
+import { AuthProvider } from "@/components/auth-provider";
 import { SiteSettingsProvider } from "@/components/site-settings-provider";
 import { CatalogProvider } from "@/components/catalog-provider";
 import { ContentProvider } from "@/components/content-provider";
 import { IdentityBridge } from "@/components/identity-bridge";
 import { OptimizedImagesBridge } from "@/components/optimized-images-bridge";
+import { NavigationProgress } from "@/components/navigation-progress";
+import { getCatalogCategories } from "@/lib/server/catalog-store";
+import { getContentState, getSiteSettingsState } from "@/lib/server/content-store";
+import { defaultSiteSettings } from "@/lib/site-settings";
 import { brand } from "@/lib/brand";
 
 const inter = Inter({
@@ -29,39 +34,43 @@ const hindSiliguri = Hind_Siliguri({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  metadataBase: new URL("https://digitalmartbd.com"),
-  title: {
-    default: "DigitalMart BD — laptops, desktop PCs, components & gaming gear",
-    template: "%s | DigitalMart BD",
-  },
-  description:
-    "Shop genuine laptops, desktop PCs, monitors, PC components, gaming gear and accessories in Bangladesh. Cash on delivery, bKash and Nagad, nationwide delivery.",
-  keywords: [
-    "laptop price in Bangladesh",
-    "gaming laptop BD",
-    "desktop PC Bangladesh",
-    "monitor price BD",
-    "graphics card BD",
-    "DigitalMart BD",
-  ],
-  openGraph: {
-    type: "website",
-    locale: "en_BD",
-    siteName: "DigitalMart BD",
-    title: "DigitalMart BD — Tech, Gear, More",
-    description:
-      "Genuine tech products with nationwide delivery, cash on delivery and 100% authentic warranty.",
-    images: ["/images/hero/gaming-hero.png"],
-  },
-  twitter: {
-    card: "summary_large_image",
-    title: "DigitalMart BD — Tech, Gear, More",
-    description: "Laptops, desktop PCs, components and gaming gear delivered across Bangladesh.",
-    images: ["/images/hero/gaming-hero.png"],
-  },
-  robots: { index: true, follow: true },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSiteSettingsState().catch(() => null);
+  const seo = settings?.seo ?? defaultSiteSettings.seo;
+  const keywords = seo.keywords
+    .split(",")
+    .map((keyword) => keyword.trim())
+    .filter(Boolean);
+  return {
+    metadataBase: new URL("https://digitalmartbd.com"),
+    title: {
+      default: seo.siteTitle,
+      template: seo.titleTemplate || "%s | DigitalMart BD",
+    },
+    description: seo.description,
+    keywords,
+    openGraph: {
+      type: "website",
+      locale: "en_BD",
+      siteName: "DigitalMart BD",
+      title: seo.siteTitle,
+      description: seo.description,
+      images: [seo.ogImage || "/images/hero/gaming-hero.png"],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: seo.siteTitle,
+      description: seo.description,
+      images: [seo.ogImage || "/images/hero/gaming-hero.png"],
+      ...(seo.twitterHandle ? { site: seo.twitterHandle, creator: seo.twitterHandle } : {}),
+    },
+    robots: seo.noindex ? { index: false, follow: false } : { index: true, follow: true },
+    verification: {
+      google: seo.googleVerification || undefined,
+      other: seo.bingVerification ? { "msvalidate.01": seo.bingVerification } : undefined,
+    },
+  };
+}
 
 export const viewport: Viewport = {
   themeColor: "#082a66",
@@ -74,7 +83,7 @@ const organisationSchema = {
   "@type": "Store",
   name: "DigitalMart BD",
   url: "https://digitalmartbd.com",
-  logo: "https://digitalmartbd.com/images/brand/dm-wordmark.svg",
+  logo: "https://digitalmartbd.com/images/brand/dm-wordmark.png",
   image: "https://digitalmartbd.com/images/hero/gaming-hero.png",
   description:
     "Bangladesh's trusted destination for laptops, desktop PCs, monitors, components, gaming gear and accessories.",
@@ -97,7 +106,35 @@ const organisationSchema = {
   },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+const websiteSchema = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "DigitalMart BD",
+  url: "https://digitalmartbd.com",
+  potentialAction: {
+    "@type": "SearchAction",
+    target: { "@type": "EntryPoint", urlTemplate: "https://digitalmartbd.com/search?q={search_term_string}" },
+    "query-input": "required name=search_term_string",
+  },
+};
+
+// Inline copy of the container and Featured Category geometry so the section opens at its final
+// width before the stylesheet finishes loading (visible in dev, where CSS arrives after first paint).
+const criticalCss = `
+.container-page{box-sizing:border-box;width:100%;max-width:1320px;margin-inline:auto;padding-inline:16px}
+@media (min-width:1024px){.container-page{padding-inline:24px}}
+.dm-category-section{width:100%}
+.dm-category-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%}
+.dm-cat-tile{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;height:76px;min-width:0;padding:10px 8px;border-radius:12px;border:1px solid #e6ebf1;background:#fff;text-align:center;overflow:hidden}
+@media (min-width:640px){.dm-category-tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.dm-cat-tile{height:107px;padding:12px 10px}}
+@media (min-width:1280px){.dm-category-tiles{grid-template-columns:repeat(8,minmax(0,1fr))}}
+`;
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const [initialCategories, initialContent] = await Promise.all([
+    getCatalogCategories().catch(() => []),
+    getContentState().catch(() => null),
+  ]);
   return (
     <html
       lang="en"
@@ -105,20 +142,30 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${inter.variable} ${manrope.variable} ${hindSiliguri.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col">
+        <style dangerouslySetInnerHTML={{ __html: criticalCss }} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organisationSchema) }}
         />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
+        />
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
         <StoreProvider>
-          <SiteSettingsProvider>
+          <AuthProvider>
+            <SiteSettingsProvider>
             <Suspense fallback={null}>
               <IdentityBridge />
               <OptimizedImagesBridge />
             </Suspense>
-            <CatalogProvider>
-              <ContentProvider>{children}</ContentProvider>
+            <CatalogProvider initialCategories={initialCategories}>
+              <ContentProvider initialState={initialContent ?? undefined}>{children}</ContentProvider>
             </CatalogProvider>
-          </SiteSettingsProvider>
+            </SiteSettingsProvider>
+          </AuthProvider>
         </StoreProvider>
       </body>
     </html>

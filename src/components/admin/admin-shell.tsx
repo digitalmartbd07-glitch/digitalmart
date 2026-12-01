@@ -4,16 +4,18 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   BadgePercent,
+  Bell,
   Camera,
   Check,
   Cloud,
   CloudOff,
   Compass,
+  CreditCard,
   ExternalLink,
   FileText,
   Gauge,
+  Gift,
   HelpCircle,
   KeyRound,
   LayoutDashboard,
@@ -29,18 +31,25 @@ import {
   PanelTop,
   PlusCircle,
   RotateCcw,
+  Search,
   Settings2,
   Shapes,
+  ShieldAlert,
+  ShoppingBag,
   Star,
+  Tag,
+  TrendingUp,
   Undo2,
   UserRound,
   Users,
   X,
 } from "lucide-react";
-import { AdminLogo } from "@/components/ui/logo";
+import { useAuth } from "@/components/auth-provider";
+import { WelcomeOverlay } from "@/components/auth/welcome-overlay";
+import { NotificationBell } from "./notification-bell";
 import { useSiteSettings } from "@/components/site-settings-provider";
 import { useContent } from "@/components/content-provider";
-import { getSession, isEditorPath, signOut } from "@/lib/admin-auth";
+import { isEditorPath } from "@/lib/admin-auth";
 import { brand } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
@@ -56,11 +65,22 @@ const pageTitles: { match: (pathname: string) => boolean; title: string }[] = [
   { match: (p) => p === "/admin", title: "Dashboard" },
   { match: (p) => p.startsWith("/admin/analytics"), title: "Analytics" },
   { match: (p) => p.startsWith("/admin/visitors"), title: "Visitors" },
+  { match: (p) => p.startsWith("/admin/security"), title: "Security" },
   { match: (p) => p.startsWith("/admin/speed"), title: "Speed & performance" },
+  { match: (p) => p.startsWith("/admin/notifications"), title: "Notifications" },
+  { match: (p) => p.startsWith("/admin/orders"), title: "Orders" },
+  { match: (p) => p.startsWith("/admin/documents"), title: "Order documents" },
+  { match: (p) => p.startsWith("/admin/payments"), title: "Payments" },
+  { match: (p) => p.startsWith("/admin/points"), title: "Reward points" },
+  { match: (p) => p.startsWith("/admin/coupons"), title: "Coupons" },
+  { match: (p) => p.startsWith("/admin/seo/performance"), title: "SEO performance" },
+  { match: (p) => p.startsWith("/admin/seo"), title: "SEO & search" },
+  { match: (p) => p.startsWith("/admin/customers"), title: "Customers" },
   { match: (p) => p === "/admin/products/new", title: "Add product" },
   { match: (p) => p.startsWith("/admin/products/edit"), title: "Edit product" },
   { match: (p) => p.startsWith("/admin/products"), title: "Products" },
   { match: (p) => p.startsWith("/admin/categories"), title: "Categories" },
+  { match: (p) => p.startsWith("/admin/brands"), title: "Brands" },
   { match: (p) => p.startsWith("/admin/filter-attributes"), title: "Filter attributes" },
   { match: (p) => p.startsWith("/admin/content/homepage"), title: "Homepage content" },
   { match: (p) => p.startsWith("/admin/content/pages"), title: "Pages" },
@@ -80,9 +100,22 @@ const pageTitles: { match: (pathname: string) => boolean; title: string }[] = [
 
 const mainLinks: NavLink[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/admin/notifications", label: "Notifications", icon: Bell },
   { href: "/admin/analytics", label: "Analytics", icon: LineChart },
   { href: "/admin/visitors", label: "Visitors", icon: Users },
+  { href: "/admin/security", label: "Security", icon: ShieldAlert },
   { href: "/admin/speed", label: "Speed & performance", icon: Gauge },
+];
+
+const businessLinks: NavLink[] = [
+  { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+  { href: "/admin/documents", label: "Order documents", icon: FileText },
+  { href: "/admin/payments", label: "Payments", icon: CreditCard },
+  { href: "/admin/points", label: "Reward points", icon: Gift },
+  { href: "/admin/coupons", label: "Coupons", icon: BadgePercent },
+  { href: "/admin/seo", label: "SEO & search", icon: Search, exact: true },
+  { href: "/admin/seo/performance", label: "SEO performance", icon: TrendingUp },
+  { href: "/admin/customers", label: "Customers", icon: Users },
 ];
 
 const catalogLinks: NavLink[] = [
@@ -94,6 +127,7 @@ const catalogLinks: NavLink[] = [
   },
   { href: "/admin/products/new", label: "Add product", icon: PlusCircle, exact: true },
   { href: "/admin/categories", label: "Categories", icon: Shapes },
+  { href: "/admin/brands", label: "Brands", icon: Tag },
   { href: "/admin/filter-attributes", label: "Filter attributes", icon: ListFilter },
 ];
 
@@ -129,9 +163,9 @@ function NavGroup({
   onNavigate: () => void;
 }) {
   return (
-    <div className="mt-5 first:mt-0">
-      <p className="px-2 text-[9.5px] font-bold uppercase tracking-[0.2em] text-white/30">{title}</p>
-      <nav className="mt-2 space-y-1">
+    <div className="mt-[18px] first:mt-0">
+      <p className="px-2.5 pb-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#64748b]">{title}</p>
+      <nav className="flex flex-col gap-0.5">
         {links.map(({ href, label, icon: Icon, exact, match }) => {
           const active = match ? match(pathname) : exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
           return (
@@ -140,13 +174,15 @@ function NavGroup({
               href={href}
               onClick={onNavigate}
               className={cn(
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-semibold transition",
+                "flex items-center gap-3 rounded-[9px] px-3 py-2.5 text-[13.5px] font-semibold transition",
                 active
-                  ? "bg-brand-600 text-white shadow-[0_8px_20px_-10px_rgba(242,89,28,0.9)]"
-                  : "text-white/55 hover:bg-white/5 hover:text-white"
+                  ? "bg-gradient-to-r from-[#ef4a23]/20 to-[#ef4a23]/5 text-white shadow-[inset_3px_0_0_#ef4a23]"
+                  : "text-[#b6c2d2] hover:bg-white/[0.06] hover:text-white"
               )}
             >
-              <Icon size={16} />
+              <span className={cn("flex w-5 justify-center", active ? "text-[#ef4a23]" : "text-[#7d8ea3]")}>
+                <Icon size={15} />
+              </span>
               {label}
             </Link>
           );
@@ -159,6 +195,7 @@ function NavGroup({
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { user, logout } = useAuth();
   const { settings, reset, draft, dirty, commitDraft, discardDraft } = useSiteSettings();
   const { syncStatus } = useContent();
   const [open, setOpen] = useState(false);
@@ -166,10 +203,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const storeName = settings.identity.storeName || "DigitalMart";
   const pageTitle = pageTitles.find((entry) => entry.match(pathname))?.title ?? "Admin";
-  const session = getSession();
-  const isEditor = session?.role === "editor";
-  const roleLabel = isEditor ? "Editor" : "Administrator";
-  const visibleMainLinks = isEditor ? mainLinks.filter((link) => link.href !== "/admin/speed") : mainLinks;
+  const isEditor = user?.role === "editor";
+  const displayName = user?.name ?? storeName;
+  const visibleMainLinks = isEditor ? mainLinks.filter((link) => link.href !== "/admin/speed" && link.href !== "/admin/security") : mainLinks;
   const visibleStorefrontLinks = isEditor
     ? storefrontLinks.filter((link) => !isEditorPath(link.href))
     : storefrontLinks;
@@ -182,8 +218,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const handleLogout = () => {
     if (draft && !window.confirm("You have unsaved changes. Sign out anyway?")) return;
-    signOut();
-    router.replace("/admin/login");
+    void logout().finally(() => router.replace("/admin/login"));
   };
 
   const handleDiscard = () => {
@@ -199,13 +234,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   };
 
   const sidebar = (
-    <div className="flex h-full flex-col bg-[#131527] text-white">
-      <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
+    <div className="flex h-full flex-col bg-[linear-gradient(180deg,#0b1a2a_0%,#10233a_100%)] text-white">
+      <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-5">
         <span className="inline-flex items-center gap-2.5">
-          <span className="rounded-lg bg-white px-2 py-1.5 shadow-sm">
-            <AdminLogo className="[&_img]:h-5" />
-          </span>
-          <span className="rounded-md bg-brand-600/15 px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-[0.18em] text-brand-400 ring-1 ring-brand-500/30">
+          {/* eslint-disable-next-line @next/next/no-img-element -- static bundled white wordmark for the dark sidebar */}
+          <img src="/images/brand/dm-wordmark-light.svg" alt={storeName} className="h-9 w-auto" />
+          <span className="rounded-md bg-[#ef4a23]/15 px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-[0.18em] text-[#ffb49c] ring-1 ring-[#ef4a23]/30">
             Admin
           </span>
         </span>
@@ -219,29 +253,38 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-5">
+      <div className="flex-1 overflow-y-auto px-4 py-4">
         <NavGroup title="Main" links={visibleMainLinks} pathname={pathname} onNavigate={() => setOpen(false)} />
         <NavGroup title="Catalog" links={catalogLinks} pathname={pathname} onNavigate={() => setOpen(false)} />
         <NavGroup title="Content" links={contentLinks} pathname={pathname} onNavigate={() => setOpen(false)} />
-        <NavGroup title="Storefront" links={visibleStorefrontLinks} pathname={pathname} onNavigate={() => setOpen(false)} />
+        <NavGroup title="Business" links={businessLinks} pathname={pathname} onNavigate={() => setOpen(false)} />
+        <NavGroup title="Website" links={visibleStorefrontLinks} pathname={pathname} onNavigate={() => setOpen(false)} />
 
-        <p className="mt-6 px-2 text-[9.5px] font-bold uppercase tracking-[0.2em] text-white/35">Shortcuts</p>
-        <nav className="mt-2 space-y-1">
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-semibold text-white/60 transition hover:bg-white/5 hover:text-white"
-          >
-            <ArrowLeft size={16} />
-            Back to store
-          </Link>
-          <Link
-            href="/builder"
-            className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] font-semibold text-white/60 transition hover:bg-white/5 hover:text-white"
-          >
-            <Camera size={16} />
-            Builder page
-          </Link>
-        </nav>
+        <div className="mt-[18px]">
+          <p className="px-2.5 pb-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#64748b]">Shortcuts</p>
+          <nav className="flex flex-col gap-0.5">
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener"
+              className="flex items-center gap-3 rounded-[9px] px-3 py-2.5 text-[13.5px] font-semibold text-[#b6c2d2] transition hover:bg-white/[0.06] hover:text-white"
+            >
+              <span className="flex w-5 justify-center text-[#7d8ea3]">
+                <ExternalLink size={15} />
+              </span>
+              View website
+            </a>
+            <Link
+              href="/builder"
+              className="flex items-center gap-3 rounded-[9px] px-3 py-2.5 text-[13.5px] font-semibold text-[#b6c2d2] transition hover:bg-white/[0.06] hover:text-white"
+            >
+              <span className="flex w-5 justify-center text-[#7d8ea3]">
+                <Camera size={15} />
+              </span>
+              Builder page
+            </Link>
+          </nav>
+        </div>
 
         <div className="mt-6 rounded-xl border border-white/10 bg-white/[0.04] p-3">
           {syncStatus === "synced" ? (
@@ -265,9 +308,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </>
           ) : (
             <>
-              <p className="text-[10px] font-bold uppercase tracking-widest text-white/40">Demo mode</p>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-white/40">Connecting to cloud</p>
               <p className="mt-1 text-[11px] leading-relaxed text-white/55">
-                Changes are saved in this browser. Add the MONGODB_URI secret to sync them with the live store.
+                Settings are being loaded from the cloud database. They sync automatically once the connection is ready.
               </p>
             </>
           )}
@@ -297,8 +340,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="admin-theme flex min-h-screen bg-ink-50">
-      <aside className="fixed inset-y-0 left-0 z-50 hidden w-[256px] lg:block">{sidebar}</aside>
+    <div className="admin-theme flex min-h-screen bg-[#f4f6fa]">
+      <WelcomeOverlay />
+      <aside className="fixed inset-y-0 left-0 z-50 hidden w-[260px] lg:block">{sidebar}</aside>
 
       {open && (
         <div className="fixed inset-0 z-[60] lg:hidden">
@@ -307,61 +351,53 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[256px]">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-ink-100 bg-white px-4 lg:px-8">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-[260px]">
+        <header className="sticky top-0 z-30 flex items-center gap-4 border-b border-[#e6eaf0] bg-white/92 px-4 py-3.5 backdrop-blur lg:px-8">
           <button
             type="button"
             onClick={() => setOpen(true)}
             aria-label="Open admin menu"
-            className="grid h-9 w-9 place-items-center rounded-lg text-ink-600 transition hover:bg-ink-50 lg:hidden"
+            className="grid h-9 w-9 place-items-center rounded-lg border border-[#e6eaf0] bg-white text-ink-600 transition hover:bg-ink-50 lg:hidden"
           >
-            <Menu size={20} />
+            <Menu size={19} />
           </button>
-          <div>
-            <p className="text-[9.5px] font-bold uppercase tracking-[0.18em] text-brand-600">
-              {storeName} admin
-            </p>
-            <p className="font-display text-[15px] font-extrabold tracking-tight text-ink-900">{pageTitle}</p>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#ef4a23]">{storeName} admin</p>
+            <p className="truncate text-[20px] font-bold leading-tight tracking-[-0.01em] text-[#0b1a2a]">{pageTitle}</p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
-            <Link
-              href="/"
-              title="View store"
-              aria-label="View store"
-              className="hidden h-9 w-9 place-items-center rounded-lg border border-ink-200 bg-white text-ink-500 transition hover:border-brand-300 hover:text-brand-600 sm:grid"
-            >
-              <ExternalLink size={14} />
-            </Link>
-            <span className="hidden items-center gap-2.5 rounded-full border border-ink-100 bg-ink-50/60 py-1 pl-1 pr-3 md:flex">
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-ink-900 text-[12px] font-extrabold text-white">
-                {(session?.username ?? storeName).charAt(0).toUpperCase()}
+          <div className="ml-auto flex items-center gap-3">
+            <NotificationBell />
+            <span className="hidden items-center gap-2.5 rounded-full border border-[#e6eaf0] bg-white py-1 pl-1 pr-3 md:flex">
+              <span className="grid h-[34px] w-[34px] place-items-center rounded-full bg-[linear-gradient(135deg,#0b1a2a,#16304c)] text-[13px] font-bold text-white">
+                {displayName.charAt(0).toUpperCase()}
               </span>
               <span className="leading-tight">
-                <span className="block text-[11.5px] font-bold text-ink-900">{session?.username ?? storeName}</span>
-                <span className="block text-[9.5px] font-semibold text-ink-400">{roleLabel}</span>
+                <span className="block text-[13px] font-semibold text-[#16202e]">{displayName}</span>
+                <span className="block text-[11px] capitalize text-[#64748b]">{user?.role ?? "admin"}</span>
               </span>
             </span>
             {!isEditor && (
               <Link
                 href="/admin/account"
-                className="flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-ink-700 transition hover:border-brand-300 hover:text-brand-700"
+                title="Change password"
+                className="flex items-center gap-2 rounded-[9px] border border-[#e6eaf0] bg-white px-4 py-2.5 text-[13px] font-semibold text-[#16202e] transition hover:bg-[#f8fafc]"
               >
-                <KeyRound size={13} className="text-brand-600" />
-                Password
+                <KeyRound size={13} className="text-[#ef4a23]" />
+                <span className="hidden sm:inline">Password</span>
               </Link>
             )}
             <button
               type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1.5 rounded-lg border border-ink-200 bg-white px-3 py-2 text-[11.5px] font-semibold text-ink-700 transition hover:border-red-200 hover:text-red-600"
+              className="flex items-center gap-2 rounded-[9px] border border-[#e6eaf0] bg-white px-4 py-2.5 text-[13px] font-semibold text-red-600 transition hover:border-red-200 hover:bg-red-50"
             >
-              <LogOut size={13} className="text-brand-600" />
+              <LogOut size={13} />
               Logout
             </button>
           </div>
         </header>
 
-        <main className={cn("w-full min-w-0 flex-1 px-4 py-6 lg:px-6 lg:py-8 2xl:px-8", draft && "pb-24")}>
+        <main className={cn("w-full min-w-0 flex-1 px-4 py-6 lg:px-8 lg:py-7", draft && "pb-24")}>
           <div key={pathname} className="admin-enter">
             {children}
           </div>
@@ -389,7 +425,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   type="button"
                   onClick={handleSave}
                   disabled={!dirty}
-                  className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-700 to-brand-600 px-4 py-2 text-[12px] font-bold text-white shadow-[0_10px_20px_-12px_rgba(0,38,175,0.9)] transition hover:from-brand-800 hover:to-brand-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ef4a23] to-[#ff7a45] px-4 py-2 text-[12px] font-bold text-white shadow-[0_10px_20px_-12px_rgba(239,74,35,0.9)] transition hover:from-[#d63d18] hover:to-[#ef4a23] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {savedTick ? <Check size={13} /> : null}
                   {savedTick ? "Saved" : "Save changes"}

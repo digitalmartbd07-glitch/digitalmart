@@ -4,19 +4,24 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, CreditCard, Info, Lock, ShieldCheck, ShoppingBag } from "lucide-react";
+import { ArrowRight, Check, CreditCard, Info, Lock, ShieldCheck, ShoppingBag, Sparkles } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { useStore } from "@/components/store-provider";
+import { useAuth } from "@/components/auth-provider";
 import { useSiteSettings } from "@/components/site-settings-provider";
+import { apiFetch } from "@/lib/api-client";
 import { brand } from "@/lib/brand";
-import { coupons, formatBDT, paymentMethods } from "@/lib/data";
+import { formatBDT, paymentMethods } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 type Errors = Partial<Record<"name" | "phone" | "address" | "city" | "trx", string>>;
 
+type CouponInfo = { code: string; label: string; discount: number; freeShipping: boolean };
+
 export default function CheckoutPage() {
   const router = useRouter();
-  const { mounted, cartLines, cartSubtotal, placeOrder, notify } = useStore();
+  const { mounted, cartLines, cartSubtotal, clearCart, notify } = useStore();
+  const { user, loading: authLoading } = useAuth();
   const { settings } = useSiteSettings();
   const storeDelivery = settings.store.delivery;
   const deliveryChoices = useMemo(
@@ -41,6 +46,7 @@ export default function CheckoutPage() {
   const [trxId, setTrxId] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [couponCode, setCouponCode] = useState<string | null>(null);
+  const [couponInfo, setCouponInfo] = useState<CouponInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -50,23 +56,57 @@ export default function CheckoutPage() {
   }, []);
 
   useEffect(() => {
+    if (!user) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- prefill saved delivery details after the session resolves
+    setForm((previous) => ({
+      ...previous,
+      name: previous.name || user.name,
+      phone: previous.phone || user.phone,
+      email: previous.email || user.email,
+      address: previous.address || user.address || "",
+      city: previous.city === "Dhaka" && user.city ? user.city : previous.city,
+      area: previous.area || user.area || "",
+    }));
+  }, [user]);
+
+  useEffect(() => {
     const builderNote = window.localStorage.getItem("dm_builder_note");
     // eslint-disable-next-line react-hooks/set-state-in-effect -- builder requirements arrive after hydration
     if (builderNote) setForm((previous) => (previous.note ? previous : { ...previous, note: builderNote }));
   }, []);
 
-  const coupon = coupons.find((item) => item.code === couponCode);
-  const discount = useMemo(() => {
-    if (!coupon || cartSubtotal < coupon.minSpend) return 0;
-    if (coupon.type === "percent") return Math.round((cartSubtotal * coupon.value) / 100);
-    if (coupon.type === "flat") return coupon.value;
-    return 0;
-  }, [coupon, cartSubtotal]);
+  useEffect(() => {
+    if (!couponCode || cartSubtotal <= 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear stale discount when the cart changes
+      setCouponInfo(null);
+      return;
+    }
+    let active = true;
+    apiFetch<{ coupon: CouponInfo }>("/api/coupons/validate", {
+      method: "POST",
+      body: JSON.stringify({ code: couponCode, subtotal: cartSubtotal }),
+    })
+      .then((body) => {
+        if (active) setCouponInfo(body.coupon);
+      })
+      .catch(() => {
+        if (!active) return;
+        setCouponInfo(null);
+        setCouponCode(null);
+        window.localStorage.removeItem("dm_coupon");
+        notify("Coupon removed — it is no longer valid for this cart");
+      });
+    return () => {
+      active = false;
+    };
+  }, [couponCode, cartSubtotal, notify]);
+
+  const discount = couponInfo?.discount ?? 0;
 
   const deliveryCharge = useMemo(() => {
-    if (coupon?.type === "shipping") return 0;
+    if (couponInfo?.freeShipping) return 0;
     return deliveryChoices.find((option) => option.id === delivery)?.charge ?? storeDelivery.dhaka;
-  }, [coupon, delivery, deliveryChoices, storeDelivery.dhaka]);
+  }, [couponInfo, delivery, deliveryChoices, storeDelivery.dhaka]);
 
   const total = Math.max(0, cartSubtotal - discount) + deliveryCharge;
   const manualPayment = payment !== "cod" && payment !== "card";
@@ -88,7 +128,7 @@ export default function CheckoutPage() {
     return Object.keys(next).length === 0;
   };
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!validate()) {
       notify("Please fix the highlighted fields");
@@ -96,35 +136,83 @@ export default function CheckoutPage() {
     }
     if (cartLines.length === 0) return;
     setSubmitting(true);
-    const id = `DM${Date.now().toString().slice(-8)}`;
-    placeOrder({
-      id,
-      date: new Date().toISOString(),
-      items: cartLines.map(({ product, qty }) => ({
-        slug: product.slug,
-        name: product.name,
-        price: product.price,
-        qty,
-        image: product.images[0],
-      })),
-      subtotal: cartSubtotal,
-      discount,
-      deliveryCharge,
-      total,
-      payment: paymentLabel,
-      status: manualPayment ? "Awaiting payment verification" : "Pending confirmation",
-      customer: {
-        ...form,
-        delivery,
-        payment,
-        trxId: manualPayment ? trxId : undefined,
-      },
-    });
-    window.localStorage.removeItem("dm_coupon");
-    setTimeout(() => router.push(`/checkout/success?order=${id}`), 500);
+    try {
+      const result = await apiFetch<{
+        orderNumber: string;
+        total: number;
+        status: string;
+        paymentStatus: string;
+      }>("/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          items: cartLines.map(({ product, qty }) => ({ slug: product.slug, qty })),
+          customer: {
+            ...form,
+            email: form.email || user?.email || "",
+          },
+          delivery,
+          payment,
+          couponCode: couponInfo?.code ?? undefined,
+          trxId: manualPayment ? trxId : undefined,
+        }),
+      });
+      window.sessionStorage.setItem(
+        "dm_last_order",
+        JSON.stringify({
+          id: result.orderNumber,
+          orderNumber: result.orderNumber,
+          customer: {
+            ...form,
+            email: form.email || user?.email || "",
+          },
+          items: cartLines.map(({ product, qty }) => ({
+            slug: product.slug,
+            productId: product.id,
+            name: product.name,
+            price: product.price,
+            qty,
+            image: product.images[0],
+          })),
+          subtotal: cartSubtotal,
+          discount,
+          couponCode: couponInfo?.code ?? null,
+          delivery: {
+            id: delivery,
+            label: deliveryChoices.find((option) => option.id === delivery)?.label ?? delivery,
+            eta: deliveryChoices.find((option) => option.id === delivery)?.eta ?? "",
+            charge: deliveryCharge,
+          },
+          payment: {
+            method: payment,
+            label: paymentLabel,
+            trxId: manualPayment ? trxId : null,
+            status: manualPayment ? "verifying" : "unpaid",
+          },
+          total,
+          status: "pending",
+          adminNote: "",
+          statusHistory: [{ status: "pending", note: "Order placed", at: new Date().toISOString(), by: "customer" }],
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+      );
+      window.localStorage.removeItem("dm_coupon");
+      window.localStorage.removeItem("dm_builder_note");
+      clearCart();
+      router.push(`/checkout/success?order=${encodeURIComponent(result.orderNumber)}`);
+    } catch (submitError) {
+      const message = submitError instanceof Error ? submitError.message : "Could not place the order.";
+      if (/sign in/i.test(message)) {
+        notify("Please sign in to place your order.");
+        router.push("/login?next=/checkout");
+        return;
+      }
+      notify(message);
+      setSubmitting(false);
+    }
   };
 
-  if (!mounted) {
+  if (!mounted || authLoading) {
     return (
       <div className="container-page py-6">
         <div className="h-8 w-48 animate-pulse rounded bg-ink-100" />
@@ -154,13 +242,66 @@ export default function CheckoutPage() {
     );
   }
 
+  if (!user) {
+    return (
+      <div className="container-page py-4 lg:py-6">
+        <Breadcrumbs items={[{ label: "Cart", href: "/cart" }, { label: "Checkout" }]} />
+        <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_340px]">
+          <div className="relative flex flex-col items-center justify-center overflow-hidden rounded-2xl border border-brand-100 bg-white px-6 py-14 text-center">
+            <div className="auth-orb pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-brand-100/70 blur-2xl" />
+            <span className="relative grid h-16 w-16 place-items-center rounded-full bg-brand-50 text-brand-600 ring-8 ring-brand-50/60">
+              <Lock size={26} />
+            </span>
+            <p className="mt-4 font-display text-xl font-bold text-ink-900">Sign in to place your order</p>
+            <p className="mt-1 max-w-md text-[12px] leading-relaxed text-ink-500">
+              Orders now belong to an account, so you can track delivery, download invoices and collect reward points.
+              Your cart stays saved while you sign in.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Link href="/login?next=/checkout" className="btn btn-primary">
+                Sign in to continue <ArrowRight size={14} />
+              </Link>
+              <Link href="/register?next=/checkout" className="btn btn-ghost">
+                Create an account
+              </Link>
+            </div>
+            <p className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-[10px] font-semibold text-amber-700">
+              <Sparkles size={11} /> Every account starts at Silver and upgrades automatically
+            </p>
+          </div>
+          <aside className="rounded-2xl border border-ink-100 bg-white p-4">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-ink-400">Waiting in your cart</p>
+            <p className="mt-2 font-display text-[24px] font-extrabold text-ink-900">{formatBDT(cartSubtotal)}</p>
+            <p className="text-[11px] text-ink-500">
+              {cartLines.length} product{cartLines.length === 1 ? "" : "s"} ready for checkout
+            </p>
+            <ul className="mt-3 space-y-2 border-t border-ink-50 pt-3">
+              {cartLines.slice(0, 3).map(({ product, qty }) => (
+                <li key={product.id} className="flex items-center gap-2 text-[11px]">
+                  <span className="relative h-9 w-9 overflow-hidden rounded-lg border border-ink-100">
+                    <Image src={product.images[0]} alt={product.name} fill sizes="36px" className="object-contain p-1" />
+                  </span>
+                  <span className="flex-1 truncate font-semibold text-ink-700">{product.name}</span>
+                  <span className="text-ink-400">×{qty}</span>
+                </li>
+              ))}
+            </ul>
+            <Link href="/cart" className="mt-3 inline-flex items-center gap-1 text-[10.5px] font-semibold text-brand-600 hover:underline">
+              Edit cart <ArrowRight size={11} />
+            </Link>
+          </aside>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="container-page py-4 lg:py-6">
       <Breadcrumbs items={[{ label: "Cart", href: "/cart" }, { label: "Checkout" }]} />
       <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
         <div>
           <h1 className="font-display text-[24px] font-extrabold tracking-tight text-ink-900 sm:text-[28px]">Checkout</h1>
-          <p className="mt-1 text-[12px] text-ink-500">Cash on delivery available nationwide. No account required.</p>
+          <p className="mt-1 text-[12px] text-ink-500">Cash on delivery available nationwide. Signed in as {user.name}.</p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[10.5px] font-semibold text-emerald-700">
           <Lock size={12} /> Secure checkout
@@ -240,7 +381,7 @@ export default function CheckoutPage() {
             </div>
             <div className="grid gap-2">
               {deliveryChoices.map((option) => {
-                const charge = coupon?.type === "shipping" ? 0 : option.charge;
+                const charge = couponInfo?.freeShipping ? 0 : option.charge;
                 return (
                   <label
                     key={option.id}
@@ -387,7 +528,7 @@ export default function CheckoutPage() {
               </div>
               {discount > 0 && (
                 <div className="flex justify-between text-emerald-600">
-                  <span>Coupon ({coupon?.code})</span>
+                  <span>Coupon ({couponInfo?.code})</span>
                   <span className="font-semibold">−{formatBDT(discount)}</span>
                 </div>
               )}

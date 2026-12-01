@@ -129,6 +129,19 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     [flushPush]
   );
 
+  const checkVersion = useCallback(async () => {
+    if (document.visibilityState === "hidden") return;
+    try {
+      const response = await fetch("/api/content/version?doc=settings", { cache: "no-store" });
+      const body = (await response.json()) as { configured?: boolean; updatedAt?: string | null };
+      if (!body.configured || !body.updatedAt) return;
+      if (body.updatedAt === lastAppliedAtRef.current || body.updatedAt === lastPushedAtRef.current) return;
+      await pull();
+    } catch {
+      /* transient network failure — the next tick retries */
+    }
+  }, [pull]);
+
   useEffect(() => {
     if (!mounted) return;
     let cancelled = false;
@@ -140,15 +153,20 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
       }
       syncReadyRef.current = true;
       pollTimerRef.current = setInterval(() => {
-        void pull();
-      }, 3000);
+        void checkVersion();
+      }, 10000);
     })();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void checkVersion();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
       if (pushTimerRef.current) clearTimeout(pushTimerRef.current);
       if (pollTimerRef.current) clearInterval(pollTimerRef.current);
     };
-  }, [mounted, pull, pushNow]);
+  }, [mounted, pull, pushNow, checkVersion]);
 
   useEffect(() => {
     if (!mounted) return;

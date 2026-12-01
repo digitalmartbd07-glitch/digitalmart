@@ -1,12 +1,27 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BlogPostView } from "@/components/content/blog-views";
+import { getContentState } from "@/lib/server/content-store";
 
 export const instant = false;
 
-export const metadata: Metadata = {
-  title: "Journal article",
-};
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const content = await getContentState().catch(() => null);
+  const post = content?.posts.find((entry) => entry.slug === slug && entry.published);
+  if (!post) return { title: "Journal article" };
+  return {
+    title: post.title,
+    description: post.excerpt,
+    alternates: { canonical: `/blog/${post.slug}` },
+    openGraph: {
+      title: post.title,
+      description: post.excerpt,
+      type: "article",
+      images: post.cover ? [post.cover] : undefined,
+    },
+  };
+}
 
 async function BlogPostContent({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

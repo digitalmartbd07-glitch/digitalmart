@@ -1,137 +1,150 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, GitCompareArrows, Heart, Minus, Plus, ShieldCheck, ShoppingCart, Truck, Undo2 } from "lucide-react";
+import { CreditCard, GitCompareArrows, Heart, ShoppingCart, Truck, Zap } from "lucide-react";
 import { useStore } from "@/components/store-provider";
+import { ProductShare } from "@/components/product/product-share";
 import { brand } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/lib/types";
 
-export function ProductPurchase({ product }: { product: Product }) {
+export function ProductPurchase({
+  product,
+  showTrust = false,
+  showSellerNote = false,
+}: {
+  product: Product;
+  showTrust?: boolean;
+  showSellerNote?: boolean;
+}) {
   const router = useRouter();
   const { mounted, addToCart, toggleWishlist, toggleCompare, wishlist, compare } = useStore();
   const [qty, setQty] = useState(1);
   const saved = mounted && wishlist.includes(product.slug);
   const comparing = mounted && compare.includes(product.slug);
   const maxQty = Math.max(1, Math.min(product.stock, 10));
+  const outOfStock = product.stock === 0;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="flex h-11 items-center rounded-xl border border-ink-200 bg-white">
-          <button
-            onClick={() => setQty((value) => Math.max(1, value - 1))}
-            aria-label="Decrease quantity"
-            className="grid h-full w-10 place-items-center text-ink-500 transition hover:text-ink-900"
-          >
-            <Minus size={15} />
-          </button>
-          <span className="w-8 text-center text-[13px] font-bold text-ink-900">{qty}</span>
-          <button
-            onClick={() => setQty((value) => Math.min(maxQty, value + 1))}
-            aria-label="Increase quantity"
-            className="grid h-full w-10 place-items-center text-ink-500 transition hover:text-ink-900"
-          >
-            <Plus size={15} />
-          </button>
-        </div>
+    <div>
+      <div className="mb-[25px] flex flex-wrap items-center gap-3">
+        <input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={maxQty}
+          value={qty}
+          aria-label="Quantity"
+          onChange={(event) => {
+            const next = Number.parseInt(event.target.value, 10);
+            setQty(Number.isFinite(next) ? Math.min(maxQty, Math.max(1, next)) : 1);
+          }}
+          className="h-[43px] w-[70px] rounded-[4px] border border-[#ddd] bg-white text-center text-[14px] text-[#333] outline-none focus:border-[#ef4a23]"
+        />
 
         <button
           type="button"
-          disabled={product.stock === 0}
+          disabled={outOfStock}
           onClick={() => addToCart(product.slug, qty)}
-          className="btn btn-primary h-11 flex-1"
+          className="inline-flex h-[43px] items-center justify-center gap-2 rounded-[4px] bg-[#82b440] px-[30px] text-[15px] font-semibold text-white transition hover:bg-[#719d37] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <ShoppingCart size={16} /> Add to cart
+          <ShoppingCart size={15} /> Add to Cart
         </button>
 
         <button
           type="button"
-          disabled={product.stock === 0}
+          disabled={outOfStock}
           onClick={() => {
             addToCart(product.slug, qty, false);
             router.push("/checkout");
           }}
-          className="btn btn-dark h-11 flex-1"
+          className="order-last inline-flex h-[43px] w-full items-center justify-center gap-2 rounded-[4px] bg-[#ef4a23] px-[26px] text-[15px] font-semibold text-white transition hover:bg-[#d63f1b] disabled:cursor-not-allowed disabled:opacity-50 sm:order-none sm:w-auto"
         >
-          Buy now
+          <Zap size={15} /> Buy Now
         </button>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-2">
         <button
+          type="button"
+          aria-label={saved ? "Remove from wishlist" : "Add to wishlist"}
+          title={saved ? "In wishlist" : "Add to wishlist"}
           onClick={() => toggleWishlist(product.slug)}
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11.5px] font-semibold transition",
-            saved
-              ? "border-deal-500 bg-red-50 text-deal-500"
-              : "border-ink-200 bg-white text-ink-600 hover:border-deal-300 hover:text-deal-500"
+            "grid h-[42px] w-[42px] place-items-center rounded-[4px] border bg-white transition",
+            saved ? "border-[#ef4a23] text-[#ef4a23]" : "border-[#ddd] text-[#555] hover:border-[#999] hover:text-black"
           )}
         >
-          <Heart size={14} className={saved ? "fill-deal-500" : ""} />
-          {saved ? "Saved to wishlist" : "Add to wishlist"}
+          <Heart size={16} className={saved ? "fill-[#ef4a23]" : ""} />
         </button>
         <button
+          type="button"
+          aria-label={comparing ? "Remove from compare list" : "Compare"}
+          title={comparing ? "In compare list" : "Compare"}
           onClick={() => toggleCompare(product.slug)}
           className={cn(
-            "inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-[11.5px] font-semibold transition",
-            comparing
-              ? "border-brand-500 bg-brand-50 text-brand-700"
-              : "border-ink-200 bg-white text-ink-600 hover:border-brand-300 hover:text-brand-700"
+            "grid h-[42px] w-[42px] place-items-center rounded-[4px] border bg-white transition",
+            comparing ? "border-[#ef4a23] text-[#ef4a23]" : "border-[#ddd] text-[#555] hover:border-[#999] hover:text-black"
           )}
         >
-          <GitCompareArrows size={14} />
-          {comparing ? "In compare list" : "Compare"}
+          <GitCompareArrows size={16} />
         </button>
       </div>
 
-      {product.stock > 0 ? (
-        <p className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-emerald-600">
-          <Check size={14} /> In stock — ships within 24 hours
-        </p>
-      ) : (
-        <p className="text-[11.5px] font-semibold text-deal-500">Currently out of stock</p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#eee] pt-[18px]">
+        <div className="flex items-center gap-2">
+          <Link
+            href="/return-policy"
+            title="Delivery & returns"
+            aria-label="Delivery & returns"
+            className="grid h-[42px] w-[42px] place-items-center rounded-[4px] border border-[#ddd] bg-white text-[#555] transition hover:border-[#999] hover:text-black"
+          >
+            <Truck size={16} />
+          </Link>
+          <Link
+            href="/warranty-policy"
+            title="Warranty & EMI"
+            aria-label="Warranty & EMI"
+            className="grid h-[42px] w-[42px] place-items-center rounded-[4px] border border-[#ddd] bg-white text-[#555] transition hover:border-[#999] hover:text-black"
+          >
+            <CreditCard size={16} />
+          </Link>
+        </div>
+        <ProductShare title={product.name} />
+      </div>
+
+      {outOfStock && (
+        <p className="mt-3 text-[12px] font-semibold text-[#ef4a23]">Currently out of stock</p>
       )}
 
-      <div className="grid grid-cols-2 gap-2 border-t border-ink-100 pt-4">
-        <div className="flex items-start gap-2">
-          <Truck size={16} className="mt-0.5 shrink-0 text-brand-500" />
-          <div>
-            <p className="text-[11.5px] font-bold text-ink-800">Delivery from ৳80</p>
-            <p className="text-[10px] leading-snug text-ink-400">Inside Dhaka 24–48 hours</p>
+      {showTrust && (
+        <div className="mt-4 grid grid-cols-2 gap-2 border-t border-[#eee] pt-4">
+          <div className="flex items-start gap-2">
+            <Truck size={15} className="mt-0.5 shrink-0 text-[#ef4a23]" />
+            <div>
+              <p className="text-[12px] font-semibold text-[#333]">Delivery from ৳80</p>
+              <p className="text-[11px] leading-snug text-[#888]">Inside Dhaka 24–48 hours</p>
+            </div>
+          </div>
+          <div className="flex items-start gap-2">
+            <CreditCard size={15} className="mt-0.5 shrink-0 text-[#82b440]" />
+            <div>
+              <p className="text-[12px] font-semibold text-[#333]">{product.warranty}</p>
+              <p className="text-[11px] leading-snug text-[#888]">Official service support</p>
+            </div>
           </div>
         </div>
-        <div className="flex items-start gap-2">
-          <ShieldCheck size={16} className="mt-0.5 shrink-0 text-emerald-500" />
-          <div>
-            <p className="text-[11.5px] font-bold text-ink-800">{product.warranty}</p>
-            <p className="text-[10px] leading-snug text-ink-400">Official service support</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2">
-          <Undo2 size={16} className="mt-0.5 shrink-0 text-amber-500" />
-          <div>
-            <p className="text-[11.5px] font-bold text-ink-800">7-day returns</p>
-            <p className="text-[10px] leading-snug text-ink-400">Unopened, sealed items</p>
-          </div>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check size={16} className="mt-0.5 shrink-0 text-brand-500" />
-          <div>
-            <p className="text-[11.5px] font-bold text-ink-800">COD available</p>
-            <p className="text-[10px] leading-snug text-ink-400">Pay after checking</p>
-          </div>
-        </div>
-      </div>
+      )}
 
-      <div className="rounded-xl bg-ink-50 px-3.5 py-3 text-[10.5px] leading-relaxed text-ink-500">
-        <span className="font-bold text-ink-700">Want a better price?</span> Call{" "}
-        <a href={brand.supportPhoneHref} className="font-bold text-brand-700">
-          {brand.supportPhone}
-        </a>{" "}
-        or order today for nationwide delivery from ৳80.
-      </div>
+      {showSellerNote && (
+        <div className="mt-4 rounded-[6px] bg-[#f2f4f8] px-3.5 py-3 text-[11.5px] leading-relaxed text-[#666]">
+          <span className="font-bold text-[#333]">Want a better price?</span> Call{" "}
+          <a href={brand.supportPhoneHref} className="font-bold text-[#ef4a23]">
+            {brand.supportPhone}
+          </a>{" "}
+          or order today for nationwide delivery from ৳80.
+        </div>
+      )}
     </div>
   );
 }

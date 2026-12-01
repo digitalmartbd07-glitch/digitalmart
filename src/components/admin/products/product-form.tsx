@@ -13,7 +13,6 @@ import {
   type CatalogProduct,
   type StockStatus,
 } from "@/lib/catalog";
-import { brands } from "@/lib/data";
 import { AdminCard, AdminInput } from "../ui";
 import { RichTextEditor } from "./rich-text-editor";
 import { uploadImageFile } from "@/lib/image";
@@ -78,12 +77,13 @@ function ImageField({
   );
 }
 
-function emptyProduct(mainSlug: string): CatalogProduct {
-  return {
+const MAX_PRODUCT_IMAGES = 12;
+
+function emptyProduct(mainSlug: string, brandSlug: string): CatalogProduct {  return {
     id: "",
     slug: "",
     name: "",
-    brand: brands[0]?.slug ?? "",
+    brand: brandSlug,
     category: mainSlug,
     price: 0,
     rating: 4.5,
@@ -104,6 +104,7 @@ function emptyProduct(mainSlug: string): CatalogProduct {
     rewardPoints: 0,
     callForPrice: false,
     banner: null,
+    extraOffer: null,
     shortHtml: "",
     longHtml: "",
     adminSpecs: [],
@@ -143,10 +144,12 @@ export function ProductForm({ productId }: { productId?: string }) {
 
 function ProductFormBody({ existing }: { existing?: CatalogProduct }) {
   const router = useRouter();
-  const { categories, attributes, saveProduct, saveAttribute } = useCatalog();
+  const { categories, attributes, brands, saveProduct, saveAttribute } = useCatalog();
 
   const mains = useMemo(() => childCategories(categories, null), [categories]);
-  const [form, setForm] = useState<CatalogProduct>(() => (existing ? { ...existing } : emptyProduct(mains[0]?.slug ?? "")));
+  const [form, setForm] = useState<CatalogProduct>(() =>
+    existing ? { ...existing } : emptyProduct(mains[0]?.slug ?? "", brands[0]?.slug ?? "")
+  );
   const [slugTouched, setSlugTouched] = useState(Boolean(existing?.slug));
   const [saved, setSaved] = useState(false);
 
@@ -241,9 +244,13 @@ function ProductFormBody({ existing }: { existing?: CatalogProduct }) {
           <label className="block">
             <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">Brand</span>
             <select value={form.brand} onChange={(event) => patch({ brand: event.target.value })} className="field h-9 w-full py-0 text-[12.5px]">
+              {!brands.some((brand) => brand.slug === form.brand) && form.brand && (
+                <option value={form.brand}>{form.brand}</option>
+              )}
               {brands.map((brand) => (
                 <option key={brand.slug} value={brand.slug}>
                   {brand.name}
+                  {brand.visible ? "" : " (hidden)"}
                 </option>
               ))}
             </select>
@@ -344,13 +351,40 @@ function ProductFormBody({ existing }: { existing?: CatalogProduct }) {
           </button>
           <span className="text-[12px] font-semibold text-ink-700">Call for price — hide the price and show a phone number instead</span>
         </div>
+        <div className="mt-3 grid gap-3 border-t border-ink-100 pt-3 sm:grid-cols-[200px_1fr]">
+          <AdminInput
+            label="Save extra (৳)"
+            value={form.extraOffer?.amount ? String(form.extraOffer.amount) : ""}
+            onChange={(value) =>
+              patch({
+                extraOffer: value
+                  ? { amount: Number(value.replace(/[^\d]/g, "")) || 0, label: form.extraOffer?.label ?? "" }
+                  : null,
+              })
+            }
+            placeholder="Optional"
+            hint="Extra saving shown on the product page."
+          />
+          <AdminInput
+            label="Offer label"
+            value={form.extraOffer?.label ?? ""}
+            onChange={(label) => patch({ extraOffer: { amount: form.extraOffer?.amount ?? 0, label } })}
+            placeholder="e.g. Bank offer, coupon SAVE500, free delivery"
+            hint="Appears after the amount: Save extra ৳500 — Bank offer."
+          />
+        </div>
       </AdminCard>
 
-      <AdminCard title="Product images" description="Main image, extra gallery images and the optional product page banner.">
+      <AdminCard title="Product images" description="Main image plus gallery images — up to 12 per product. The gallery shows hover zoom, a click-to-preview lightbox and thumbnails.">
         <div className="grid gap-4 lg:grid-cols-2">
           <ImageField label="Main image" value={form.images[0] ?? ""} onChange={(image) => patch({ images: [image, ...form.images.slice(1)] })} hint="Upload a file or paste an image URL." />
           <div>
-            <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">More images</span>
+            <span className="mb-1 flex items-center justify-between text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+              <span>More images</span>
+              <span className={form.images.length >= MAX_PRODUCT_IMAGES ? "text-deal-500" : "text-ink-400"}>
+                {form.images.length}/{MAX_PRODUCT_IMAGES}
+              </span>
+            </span>
             <div className="space-y-2">
               {form.images.slice(1).map((image, index) => (
                 <div key={index} className="flex items-center gap-2">
@@ -412,7 +446,17 @@ function ProductFormBody({ existing }: { existing?: CatalogProduct }) {
                   </button>
                 </div>
               ))}
-              <AddImageRow onAdd={(image) => patch({ images: [...form.images, image] })} />
+              {form.images.length < MAX_PRODUCT_IMAGES ? (
+                <AddImageRow
+                  onAdd={(image) =>
+                    patch({ images: form.images.length >= MAX_PRODUCT_IMAGES ? form.images : [...form.images, image] })
+                  }
+                />
+              ) : (
+                <p className="rounded-lg border border-dashed border-ink-200 bg-ink-50/60 px-3 py-2 text-[10.5px] text-ink-400">
+                  Gallery is full — 12 images is the maximum. Remove one to add another.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -424,8 +468,25 @@ function ProductFormBody({ existing }: { existing?: CatalogProduct }) {
             Shown under this product&apos;s image gallery. Leave empty to use the global banner from Settings → Product banner.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <ImageField label="Banner image" value={form.banner?.image ?? ""} onChange={(image) => patch({ banner: image ? { image, link: form.banner?.link ?? "" } : null })} />
+            <ImageField label="Banner image" value={form.banner?.image ?? ""} onChange={(image) => patch({ banner: image ? { image, link: form.banner?.link ?? "", opacity: form.banner?.opacity ?? 100 } : null })} />
             <AdminInput label="Banner link (optional)" value={form.banner?.link ?? ""} onChange={(link) => patch({ banner: form.banner ? { ...form.banner, link } : null })} placeholder="https://…" />
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                Banner opacity · {form.banner?.opacity ?? 100}%
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={form.banner?.opacity ?? 100}
+                onChange={(event) => patch({ banner: form.banner ? { ...form.banner, opacity: Number(event.target.value) } : null })}
+                aria-label="Product banner opacity"
+                disabled={!form.banner?.image}
+                className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
+              />
+              <span className="mt-1 block text-[10px] text-ink-400">100% shows the banner fully; lower fades it out.</span>
+            </label>
           </div>
         </div>
       </AdminCard>

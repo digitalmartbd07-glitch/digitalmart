@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { useSiteSettings } from "@/components/site-settings-provider";
 
-const DEFAULT_ICON = "/favicon.ico";
+const DEFAULT_ICON = "/icon.png";
 const DEFAULT_TITLE_PATTERN = /(\s+[—|]\s+DigitalMart BD.*|\s+—\s+Tech, Gear, More.*)$/;
 
 export function IdentityBridge() {

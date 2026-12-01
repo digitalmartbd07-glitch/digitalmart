@@ -21,6 +21,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useStore } from "@/components/store-provider";
+import { useCatalog } from "@/components/catalog-provider";
 import { brand } from "@/lib/brand";
 import { brandName, formatBDT, getProduct } from "@/lib/data";
 import type { Product } from "@/lib/types";
@@ -704,10 +705,12 @@ function ProductPicker({
   onChoose: (product: Product) => void;
 }) {
   const [query, setQuery] = useState("");
+  const { brands } = useCatalog();
+  const brandLabel = (slug: string) => brands.find((item) => item.slug === slug)?.name ?? brandName(slug);
   const selectedSlugs = new Set((selection[slot.id] ?? []).map((entry) => entry.slug));
   const filtered = options.filter((product) => {
     if (!query.trim()) return true;
-    const haystack = [product.name, brandName(product.brand), ...product.highlights].join(" ").toLowerCase();
+    const haystack = [product.name, brandLabel(product.brand), ...product.highlights].join(" ").toLowerCase();
     return haystack.includes(query.trim().toLowerCase());
   });
 
@@ -823,7 +826,7 @@ function ProductPicker({
                           )}
                         </span>
                         <span className="mt-0.5 block truncate text-[10px] text-ink-400">
-                          {brandName(product.brand)} · {product.highlights.slice(0, 3).join(" · ")}
+                          {brandLabel(product.brand)} · {product.highlights.slice(0, 3).join(" · ")}
                         </span>
                         <span className="mt-0.5 block text-[9.5px] text-ink-400">{product.warranty}</span>
                       </span>

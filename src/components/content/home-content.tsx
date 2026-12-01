@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -15,19 +15,24 @@ import {
   Package,
   RotateCcw,
   ShieldCheck,
+  ShoppingCart,
   Sparkles,
+  Star,
   Ticket,
   Truck,
   type LucideIcon,
 } from "lucide-react";
 import { CategoryTiles } from "@/components/home/category-tiles";
 import { BrandStrip } from "@/components/home/brand-strip";
+import { ProductCard } from "@/components/product-card";
 import { ProductSection } from "@/components/home/product-section";
 import { SectionHeading } from "@/components/section-heading";
 import { useCatalog } from "@/components/catalog-provider";
 import { useContent } from "@/components/content-provider";
-import { newArrivals, products as storeProducts } from "@/lib/data";
-import type { HomeRow, HeroSlideContent, SideCard } from "@/lib/content";
+import { useStore } from "@/components/store-provider";
+import { formatBDT, newArrivals, products as storeProducts } from "@/lib/data";
+import type { BuilderItem, HomeRow, HeroSlideContent, SideCard } from "@/lib/content";
+import { bannerWidthPercent } from "@/lib/content";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -36,7 +41,10 @@ type WhyRow = Extract<HomeRow, { type: "why" }>;
 type CategoriesRow = Extract<HomeRow, { type: "categories" }>;
 type ProductsRow = Extract<HomeRow, { type: "products" }>;
 type BannerRow = Extract<HomeRow, { type: "banner" }>;
+type PromoRow = Extract<HomeRow, { type: "promo" }>;
+type SliderRow = Extract<HomeRow, { type: "slider" }>;
 type BrandsRow = Extract<HomeRow, { type: "brands" }>;
+type BuildersRow = Extract<HomeRow, { type: "builders" }>;
 
 const sideTones: Record<SideCard["tone"], { card: string; eyebrow: string }> = {
   brand: {
@@ -59,21 +67,27 @@ function ContentImage({
   fit,
   priority,
   sizes,
+  opacity,
 }: {
   src: string;
   alt: string;
   fit: "cover" | "contain";
   priority?: boolean;
   sizes?: string;
+  opacity?: number;
 }) {
+  // Local files and Cloudinary uploads can go through next/image (WebP/AVIF + right-sized variants);
+  // any other external URL is passed through untouched.
+  const optimizable = src.startsWith("/") || src.startsWith("https://res.cloudinary.com/");
   return (
     <Image
       src={src}
       alt={alt}
       fill
       priority={priority}
-      unoptimized={!src.startsWith("/")}
+      unoptimized={!optimizable}
       sizes={sizes ?? "100vw"}
+      style={opacity !== undefined && opacity < 100 ? { opacity: Math.max(0, opacity) / 100 } : undefined}
       className={fit === "contain" ? "object-contain" : "object-cover"}
     />
   );
@@ -134,6 +148,7 @@ function HeroSlides({ slides }: { slides: HeroSlideContent[] }) {
                 alt=""
                 fit={slide.fit === "contain" ? "contain" : "cover"}
                 priority={slideIndex === 0}
+                opacity={slide.imageOpacity ?? 100}
               />
             )}
             <div
@@ -281,17 +296,32 @@ function HeroSlides({ slides }: { slides: HeroSlideContent[] }) {
   );
 }
 
-function SideCards({ cards }: { cards: SideCard[] }) {
+function SideCards({
+  cards,
+  variant,
+  className,
+}: {
+  cards: SideCard[];
+  variant: "stack" | "row";
+  className?: string;
+}) {
   if (cards.length === 0) return null;
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+    <div className={cn("flex flex-wrap gap-3", variant === "stack" && "lg:flex-col", className)}>
       {cards.map((card) => {
         const tone = sideTones[card.tone] ?? sideTones.brand;
+        const percent = bannerWidthPercent(card.width);
+        const style = percent
+          ? { flexBasis: `calc(${percent}% - 8px)`, flexGrow: 0, minWidth: 150 }
+          : variant === "row"
+            ? { flexBasis: "calc(33.333% - 8px)", flexGrow: 1, minWidth: 220 }
+            : { flex: "1 1 auto", minWidth: 190 };
         return (
           <Link
             key={card.id}
             href={card.href || "/products"}
+            style={style}
             className={cn(
               "group relative flex min-h-[130px] flex-col justify-between overflow-hidden rounded-2xl p-4 text-white sm:min-h-[170px] lg:min-h-0",
               tone.card
@@ -327,14 +357,37 @@ function SideCards({ cards }: { cards: SideCard[] }) {
 function HeroBlock({ row }: { row: HeroRow }) {
   if (row.slides.length === 0) return null;
 
-  if (row.sideCards.length === 0) {
-    return <HeroSlides slides={row.slides} />;
+  const slidePercent = bannerWidthPercent(row.slideWidth);
+
+  if (!slidePercent) {
+    if (row.sideCards.length === 0) {
+      return <HeroSlides slides={row.slides} />;
+    }
+    return (
+      <div className="grid gap-3 lg:grid-cols-[1fr_286px]">
+        <HeroSlides slides={row.slides} />
+        <SideCards cards={row.sideCards} variant="stack" />
+      </div>
+    );
   }
 
+  const full = slidePercent >= 100;
+
   return (
-    <div className="grid gap-3 lg:grid-cols-[1fr_286px]">
-      <HeroSlides slides={row.slides} />
-      <SideCards cards={row.sideCards} />
+    <div className="flex flex-wrap gap-3">
+      <div
+        className={full ? "w-full" : "min-w-[300px] flex-1"}
+        style={full ? undefined : { flexBasis: `calc(${slidePercent}% - 6px)`, flexGrow: 0 }}
+      >
+        <HeroSlides slides={row.slides} />
+      </div>
+      {row.sideCards.length > 0 && (
+        <SideCards
+          cards={row.sideCards}
+          variant={full || row.sideCards.some((card) => card.width) ? "row" : "stack"}
+          className={full ? "w-full" : "min-w-[220px] flex-1"}
+        />
+      )}
     </div>
   );
 }
@@ -380,11 +433,14 @@ const whyFonts: Record<string, string> = {
 
 function WhyBlock({ row }: { row: WhyRow }) {
   if (row.items.length === 0) return null;
-  const centered = row.align === "center";
+  const align = row.heading?.align ?? row.align ?? "left";
+  const centered = align === "center";
+  const color = row.heading?.color?.trim() || undefined;
+  const fontSize = row.heading?.fontSize;
 
   return (
     <section style={{ fontFamily: whyFonts[row.font ?? "sans"] }}>
-      <div className={cn("mb-4", centered ? "text-center" : "text-left")}>
+      <div className={cn("mb-4", centered ? "text-center" : align === "right" ? "text-right" : "text-left")}>
         {row.eyebrow && (
           <p
             className={cn(
@@ -396,6 +452,10 @@ function WhyBlock({ row }: { row: WhyRow }) {
           </p>
         )}
         <h2
+          style={{
+            ...(color ? { color } : {}),
+            ...(fontSize ? { fontSize: `clamp(30px, 6.5vw, ${fontSize}px)`, lineHeight: 1.05 } : {}),
+          }}
           className={cn(
             "font-extrabold tracking-tight text-ink-900",
             whyTitleSizes[row.titleSize ?? "md"],
@@ -404,16 +464,24 @@ function WhyBlock({ row }: { row: WhyRow }) {
         >
           {row.title}
         </h2>
+        {row.heading?.underline && (
+          <span
+            aria-hidden
+            className={cn("mt-2 block h-[3px] w-11 rounded-full", centered && "mx-auto", align === "right" && "ml-auto")}
+            style={{ background: color ? `linear-gradient(90deg, ${color}, ${color}33)` : "linear-gradient(90deg, #ef4a23, #ffb27a)" }}
+          />
+        )}
       </div>
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        {row.items.map((item) => {
+        {row.items.map((item, index) => {
           const Icon = item.icon ? WHY_ICONS[item.icon] : undefined;
           const animation = WHY_ANIMATIONS[item.animation ?? "float"];
           return (
             <div
               key={item.id}
+              style={{ animationDelay: `${Math.min(index, 7) * 50}ms` }}
               className={cn(
-                "group relative overflow-hidden rounded-2xl border border-ink-100 bg-white p-4 transition duration-300 hover:-translate-y-1 hover:border-brand-200 hover:shadow-[0_18px_36px_-24px_rgba(29,78,216,0.55)]",
+                "dm-tile-in group relative overflow-hidden rounded-2xl border border-ink-100 bg-white p-4 transition duration-300 hover:-translate-y-1 hover:border-brand-200 hover:shadow-[0_18px_36px_-24px_rgba(29,78,216,0.55)]",
                 centered && "text-center"
               )}
             >
@@ -439,10 +507,21 @@ function WhyBlock({ row }: { row: WhyRow }) {
 }
 
 function CategoryBlock({ row }: { row: CategoriesRow }) {
+  const showEyebrow =
+    row.eyebrow.trim().length > 0 && row.eyebrow.trim().toLowerCase() !== row.title.trim().toLowerCase();
   return (
-    <section>
-      <SectionHeading eyebrow={row.eyebrow} title={row.title} description={row.description} />
-      <CategoryTiles slugs={row.categorySlugs} />
+    <section className="dm-category-section">
+      <SectionHeading
+        eyebrow={showEyebrow ? row.eyebrow : undefined}
+        title={row.title}
+        description={row.description || undefined}
+        align={row.heading?.align ?? "center"}
+        color={row.heading?.color}
+        underline={row.heading?.underline}
+        fontSize={row.heading?.fontSize}
+        className="mb-5 sm:mb-6"
+      />
+      <CategoryTiles slugs={row.categorySlugs} devices={row.categoryDevices} />
     </section>
   );
 }
@@ -475,7 +554,7 @@ function resolveProducts(row: ProductsRow, catalogProducts: ReturnType<typeof us
   return list.slice(0, limit);
 }
 
-function ProductBlock({ row }: { row: ProductsRow }) {
+function ProductBlock({ row, eager }: { row: ProductsRow; eager?: boolean }) {
   const { products: catalogProducts } = useCatalog();
   const list = useMemo(() => resolveProducts(row, catalogProducts), [row, catalogProducts]);
 
@@ -489,6 +568,8 @@ function ProductBlock({ row }: { row: ProductsRow }) {
       href={row.href}
       linkLabel={row.linkLabel}
       products={list}
+      heading={row.heading}
+      eagerCount={eager ? 4 : 0}
     />
   );
 }
@@ -499,7 +580,12 @@ function BannerBlock({ row }: { row: BannerRow }) {
   const content = (
     <div className="relative overflow-hidden rounded-2xl bg-ink-900" style={{ height }}>
       {row.image ? (
-        <ContentImage src={row.image} alt={row.caption || ""} fit={row.fit === "contain" ? "contain" : "cover"} />
+        <ContentImage
+          src={row.image}
+          alt={row.caption || ""}
+          fit={row.fit === "contain" ? "contain" : "cover"}
+          opacity={row.imageOpacity ?? 100}
+        />
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(120%_120%_at_20%_0%,#123a8a_0%,#0a1630_55%,#070c18_100%)]" />
       )}
@@ -531,6 +617,118 @@ function BannerBlock({ row }: { row: BannerRow }) {
   );
 }
 
+function LazyVideo({ src, poster, style }: { src: string; poster?: string; style?: CSSProperties }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      el.src = src;
+      void el.play().catch(() => {});
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        setActive(true);
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [src]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (active && el) void el.play().catch(() => {}); // autoplay can be blocked; the poster stays visible
+  }, [active]);
+
+  return (
+    <video
+      ref={ref}
+      src={active ? src : undefined}
+      poster={poster || undefined}
+      muted
+      loop
+      playsInline
+      preload="none"
+      style={style}
+      className="absolute inset-0 h-full w-full object-cover"
+    />
+  );
+}
+
+function BuilderMedia({ item }: { item: BuilderItem }) {
+  if (!item.media) {
+    return <div className="absolute inset-0 bg-[radial-gradient(120%_140%_at_100%_0%,#123a8a_0%,#0a1630_55%,#070c18_100%)]" />;
+  }
+  const mediaOpacity = item.mediaOpacity ?? 100;
+  const mediaStyle = mediaOpacity < 100 ? { opacity: Math.max(0, mediaOpacity) / 100 } : undefined;
+  if (item.mediaType === "video") {
+    return <LazyVideo src={item.media} poster={item.poster} style={mediaStyle} />;
+  }
+  return <ContentImage src={item.media} alt="" fit="cover" sizes="(max-width: 768px) 100vw, 33vw" opacity={mediaOpacity} />;
+}
+
+function BuildersBlock({ row }: { row: BuildersRow }) {
+  if (row.items.length === 0) return null;
+
+  return (
+    <section>
+      <SectionHeading
+        eyebrow={row.eyebrow}
+        title={row.title}
+        description={row.description}
+        align={row.heading?.align ?? "left"}
+        color={row.heading?.color}
+        underline={row.heading?.underline}
+        fontSize={row.heading?.fontSize}
+      />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {row.items.map((item) => (
+          <article
+            key={item.id}
+            className="group relative flex min-h-[270px] flex-col justify-end overflow-hidden rounded-2xl bg-ink-900 shadow-[0_14px_34px_-22px_rgba(11,18,36,0.65)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_24px_48px_-22px_rgba(239,74,35,0.5)]"
+          >
+            <div className="absolute inset-0 transition duration-500 group-hover:scale-[1.05]">
+              <BuilderMedia item={item} />
+            </div>
+            <div className="absolute inset-0 bg-gradient-to-t from-ink-950 via-ink-950/55 to-ink-950/5" />
+            <div className="relative p-4 text-white">
+              {item.tags.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-1.5">
+                  {item.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-white/12 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-white/85 ring-1 ring-white/15 backdrop-blur"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <h3 className="font-display text-[18px] font-extrabold leading-tight">{item.title}</h3>
+              {item.text && <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-white/70">{item.text}</p>}
+              {item.cta && (
+                <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-ink-900 transition group-hover:bg-[#ef4a23] group-hover:text-white">
+                  {item.cta}
+                  <ArrowRight size={12} />
+                </span>
+              )}
+            </div>
+            <Link href={item.href || "/builder"} className="absolute inset-0" aria-label={item.title}>
+              <span className="sr-only">{item.title}</span>
+            </Link>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function BrandsBlock({ row }: { row: BrandsRow }) {
   return (
     <BrandStrip
@@ -538,11 +736,236 @@ function BrandsBlock({ row }: { row: BrandsRow }) {
       eyebrow={row.eyebrow}
       title={row.title}
       description={row.description}
+      heading={row.heading}
     />
   );
 }
 
-function HomeRowView({ row }: { row: HomeRow }) {
+function PromoBlock({ row }: { row: PromoRow }) {
+  const { products: catalogProducts } = useCatalog();
+  const { addToCart } = useStore();
+  const product = row.productId
+    ? (catalogProducts.find((item) => item.id === row.productId || item.slug === row.productId) ??
+      storeProducts.find((item) => item.id === row.productId || item.slug === row.productId))
+    : undefined;
+
+  const title = row.title || product?.name || "";
+  const description = row.description || product?.short || "";
+  const image = row.image || product?.images[0] || "";
+  const href = row.href || (product ? `/product/${product.slug}` : "/products");
+  const fontSize = row.fontSize || 52;
+  const titleStyle = { fontSize: `clamp(30px, 6.5vw, ${fontSize}px)`, lineHeight: 1.03 };
+  const dark = row.theme !== "light";
+  const inStock = product ? product.stock > 0 : false;
+
+  if (row.layout === "split") {
+    return (
+      <section className="overflow-hidden rounded-2xl border border-ink-100 bg-white shadow-[0_20px_50px_-38px_rgba(11,18,36,0.45)]">
+        <div className="grid lg:grid-cols-2">
+          <div className="relative min-h-[240px] overflow-hidden bg-[radial-gradient(120%_120%_at_20%_0%,#eef4ff_0%,#f8fafc_60%,#eef2f7_100%)] sm:min-h-[320px] lg:min-h-[400px]">
+            {image ? (
+              <ContentImage src={image} alt={title} fit="contain" sizes="(max-width: 1024px) 100vw, 50vw" />
+            ) : (
+              <span className="absolute inset-0 grid place-items-center font-display text-[14px] font-bold text-ink-300">
+                Product photo
+              </span>
+            )}
+          </div>
+          <div className="flex flex-col justify-center gap-3 p-5 sm:p-8">
+            {row.eyebrow && (
+              <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#fff4ed] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#e4430f] ring-1 ring-[#fda674]/50">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#ef4a23]" />
+                {row.eyebrow}
+              </span>
+            )}
+            <h2 style={titleStyle} className="font-display font-extrabold tracking-tight text-ink-900">
+              {title}
+            </h2>
+            {description && <p className="max-w-lg text-[12.5px] leading-relaxed text-ink-500">{description}</p>}
+            {product && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span className="font-display text-[24px] font-extrabold text-ink-900">{formatBDT(product.price)}</span>
+                {product.oldPrice && product.oldPrice > product.price && (
+                  <span className="text-[13px] font-medium text-ink-400 line-through">{formatBDT(product.oldPrice)}</span>
+                )}
+                <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-ink-500">
+                  <Star size={12} className="fill-amber-400 text-amber-400" />
+                  {product.rating.toFixed(1)} ({product.reviewCount})
+                </span>
+                <span className={cn("text-[11px] font-bold", inStock ? "text-emerald-600" : "text-deal-500")}>
+                  {inStock ? `In stock (${product.stock})` : "Out of stock"}
+                </span>
+              </div>
+            )}
+            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+              {row.cta && (
+                <Link href={href} className="btn btn-primary">
+                  {row.cta} <ArrowRight size={14} />
+                </Link>
+              )}
+              {product && inStock && (
+                <button type="button" onClick={() => addToCart(product.slug)} className="btn btn-ghost">
+                  <ShoppingCart size={14} /> Add to cart
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="relative overflow-hidden rounded-2xl bg-ink-900" style={{ minHeight: Math.max(220, row.height || 360) }}>
+      {image ? (
+        <ContentImage src={image} alt={title} fit="cover" opacity={row.imageOpacity ?? 100} />
+      ) : (
+        <div className="absolute inset-0 bg-[radial-gradient(120%_120%_at_85%_10%,#123a8a_0%,#0a1630_45%,#070c18_100%)]" />
+      )}
+      <div
+        className={cn(
+          "absolute inset-0",
+          dark ? "bg-gradient-to-r from-ink-950/92 via-ink-950/60 to-ink-950/10" : "bg-gradient-to-r from-white/95 via-white/80 to-white/10"
+        )}
+      />
+      <div className="relative flex min-h-[inherit] flex-col justify-center p-6 sm:p-10 lg:p-12">
+        <div className="max-w-2xl">
+          {row.eyebrow && (
+            <p className={cn("text-[10.5px] font-bold uppercase tracking-[0.18em]", dark ? "text-brand-300" : "text-[#e4430f]")}>
+              {row.eyebrow}
+            </p>
+          )}
+          {title && (
+            <h2 style={titleStyle} className={cn("mt-2 font-display font-extrabold tracking-tight", dark ? "text-white" : "text-ink-900")}>
+              {title}
+            </h2>
+          )}
+          {description && (
+            <p className={cn("mt-2.5 max-w-xl whitespace-pre-line text-[12.5px] leading-relaxed", dark ? "text-white/65" : "text-ink-500")}>
+              {description}
+            </p>
+          )}
+          {row.cta && (
+            <Link href={href} className={cn("btn mt-4", dark ? "bg-white text-ink-900 hover:bg-brand-50" : "bg-brand-600 text-white hover:bg-brand-700")}>
+              {row.cta} <ArrowRight size={14} />
+            </Link>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SliderBlock({ row }: { row: SliderRow }) {
+  const { products: catalogProducts, categories: catalogCategories } = useCatalog();
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const list = useMemo(() => {
+    const source = catalogProducts.length > 0 ? catalogProducts : storeProducts;
+    const active = (product: Product) => (product as Product & { active?: boolean }).active !== false;
+    let items: Product[];
+    if (row.source === "custom") {
+      const picked = new Set(row.productIds);
+      const seen = new Set<string>();
+      items = [...catalogProducts, ...storeProducts].filter((product) => {
+        if (!picked.has(product.id) && !picked.has(product.slug)) return false;
+        if (seen.has(product.slug)) return false;
+        seen.add(product.slug);
+        return true;
+      });
+    } else if (row.categorySlug) {
+      // Catalog categories and seeded product slugs differ (laptop vs laptops), so match on
+      // the slug tree plus a singular/plural-tolerant comparison.
+      const slug = row.categorySlug;
+      const key = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const singular = (value: string) => key(value).replace(/s$/, "");
+      const category = catalogCategories.find((item) => item.slug === slug);
+      const slugs = [slug];
+      if (category) {
+        const walk = (parentId: string) => {
+          catalogCategories
+            .filter((item) => item.parentId === parentId)
+            .forEach((child) => {
+              slugs.push(child.slug);
+              walk(child.id);
+            });
+        };
+        walk(category.id);
+      }
+      const keys = slugs.map(key);
+      const singulars = slugs.map(singular);
+      items = source.filter((product) => {
+        if (!active(product)) return false;
+        const extra = product as Product & { subSlug?: string; childSlug?: string };
+        const productKeys = [product.category, product.subcategory, extra.subSlug, extra.childSlug].filter(Boolean) as string[];
+        if (productKeys.some((value) => keys.includes(key(value)))) return true;
+        if (productKeys.some((value) => singulars.includes(singular(value)))) return true;
+        return Boolean(category && productKeys.some((value) => key(value) === key(category.name)));
+      });
+    } else {
+      items = source.filter(active);
+    }
+    return items.slice(0, Math.max(1, row.limit || 10));
+  }, [catalogCategories, catalogProducts, row.categorySlug, row.limit, row.productIds, row.source]);
+
+  if (list.length === 0) return null;
+
+  const scroll = (direction: -1 | 1) => {
+    const el = scroller.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * Math.max(240, el.clientWidth * 0.8), behavior: "smooth" });
+  };
+
+  return (
+    <section>
+      <SectionHeading
+        eyebrow={row.eyebrow}
+        title={row.title}
+        description={row.description}
+        href={row.href}
+        linkLabel={row.linkLabel}
+        align={row.heading?.align ?? "left"}
+        color={row.heading?.color}
+        underline={row.heading?.underline}
+        fontSize={row.heading?.fontSize}
+      />
+      <div className="relative">
+        <div
+          ref={scroller}
+          className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto pb-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {list.map((product) => (
+            <div key={product.id} className="w-[160px] shrink-0 snap-start sm:w-[188px] lg:w-[208px]">
+              <ProductCard product={product} className="h-full" />
+            </div>
+          ))}
+        </div>
+        {list.length > 2 && (
+          <>
+            <button
+              type="button"
+              aria-label="Scroll products left"
+              onClick={() => scroll(-1)}
+              className="absolute -left-2 top-1/2 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-ink-100 bg-white text-ink-700 shadow-card transition hover:border-brand-300 hover:text-brand-700 lg:grid"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <button
+              type="button"
+              aria-label="Scroll products right"
+              onClick={() => scroll(1)}
+              className="absolute -right-2 top-1/2 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-ink-100 bg-white text-ink-700 shadow-card transition hover:border-brand-300 hover:text-brand-700 lg:grid"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function HomeRowView({ row, eager }: { row: HomeRow; eager?: boolean }) {
   switch (row.type) {
     case "hero":
       return <HeroBlock row={row} />;
@@ -551,9 +974,15 @@ function HomeRowView({ row }: { row: HomeRow }) {
     case "categories":
       return <CategoryBlock row={row} />;
     case "products":
-      return <ProductBlock row={row} />;
+      return <ProductBlock row={row} eager={eager} />;
     case "banner":
       return <BannerBlock row={row} />;
+    case "promo":
+      return <PromoBlock row={row} />;
+    case "slider":
+      return <SliderBlock row={row} />;
+    case "builders":
+      return <BuildersBlock row={row} />;
     case "brands":
       return <BrandsBlock row={row} />;
     default:
@@ -564,6 +993,7 @@ function HomeRowView({ row }: { row: HomeRow }) {
 export function HomeContent() {
   const { rows } = useContent();
   const visibleRows = rows.filter((row) => row.visible);
+  const firstProductsRow = visibleRows.findIndex((row) => row.type === "products" && row.visible);
 
   if (visibleRows.length === 0) {
     return (
@@ -579,8 +1009,8 @@ export function HomeContent() {
 
   return (
     <div className="container-page space-y-7 py-4 lg:space-y-9 lg:py-6">
-      {visibleRows.map((row) => (
-        <HomeRowView key={row.id} row={row} />
+      {visibleRows.map((row, index) => (
+        <HomeRowView key={row.id} row={row} eager={index === firstProductsRow} />
       ))}
     </div>
   );

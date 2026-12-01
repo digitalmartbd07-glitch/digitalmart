@@ -11,7 +11,7 @@ import {
   type CatalogProduct,
   type StockStatus,
 } from "@/lib/catalog";
-import { brands, formatBDT } from "@/lib/data";
+import { formatBDT } from "@/lib/data";
 import { AdminCard } from "../ui";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +42,7 @@ function categoryNames(categories: CatalogCategory[], product: CatalogProduct) {
 }
 
 export function ProductList() {
-  const { mounted, products, categories, saveProduct, duplicateProduct, deleteProduct } = useCatalog();
+  const { mounted, products, categories, brands, saveProduct, duplicateProduct, deleteProduct } = useCatalog();
   const [query, setQuery] = useState("");
   const [mainFilter, setMainFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | StockStatus>("all");

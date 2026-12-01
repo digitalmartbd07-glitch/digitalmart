@@ -1,5 +1,6 @@
 import { ProductCard } from "@/components/product-card";
 import { SectionHeading } from "@/components/section-heading";
+import type { HeadingStyle } from "@/lib/content";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -10,7 +11,9 @@ export function ProductSection({
   href,
   linkLabel,
   products,
+  heading,
   className,
+  eagerCount = 0,
 }: {
   eyebrow?: string;
   title: string;
@@ -18,7 +21,9 @@ export function ProductSection({
   href?: string;
   linkLabel?: string;
   products: Product[];
+  heading?: HeadingStyle;
   className?: string;
+  eagerCount?: number;
 }) {
   return (
     <section className={className}>
@@ -28,10 +33,16 @@ export function ProductSection({
         description={description}
         href={href}
         linkLabel={linkLabel}
+        align={heading?.align ?? "left"}
+        color={heading?.color}
+        underline={heading?.underline}
+        fontSize={heading?.fontSize}
       />
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-        {products.map((product) => (
-          <ProductCard key={product.id} product={product} />
+        {products.map((product, index) => (
+          <div key={product.id} className="dm-tile-in" style={{ animationDelay: `${Math.min(index, 9) * 40}ms` }}>
+            <ProductCard product={product} className="h-full" priority={index < eagerCount} />
+          </div>
         ))}
       </div>
     </section>

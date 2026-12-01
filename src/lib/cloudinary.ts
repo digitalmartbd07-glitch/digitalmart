@@ -6,7 +6,11 @@ const apiSecret = process.env.CLOUDINARY_API_SECRET;
 
 export const isCloudinaryConfigured = Boolean(cloudName && apiKey && apiSecret);
 
-export async function uploadToCloudinary(file: Blob, folder = "digitalmart"): Promise<string> {
+export async function uploadToCloudinary(
+  file: Blob,
+  folder = "digitalmart",
+  resourceType: "image" | "video" = "image"
+): Promise<string> {
   if (!cloudName || !apiKey || !apiSecret) {
     throw new Error("Cloudinary is not configured");
   }
@@ -21,7 +25,7 @@ export async function uploadToCloudinary(file: Blob, folder = "digitalmart"): Pr
   form.append("folder", folder);
   form.append("signature", signature);
 
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`, {
     method: "POST",
     body: form,
   });

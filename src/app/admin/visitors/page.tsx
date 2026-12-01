@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { VisitorsDashboard } from "@/components/admin/dashboards";
+import { VisitorsDashboard } from "@/components/admin/report-dashboards";
 
 export const metadata: Metadata = {
   title: "Visitors",

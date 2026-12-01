@@ -74,11 +74,65 @@ export type IdentitySettings = {
     enabled: boolean;
     image: string;
     link: string;
+    /** Banner image opacity, 0–100. Missing = 100. */
+    opacity?: number;
   };
+};
+
+export type ChatSettings = {
+  enabled: boolean;
+  title: string;
+  welcome: string;
+};
+
+export type ProductPageSettings = {
+  gallery: boolean;
+  banner: boolean;
+  quickOverview: boolean;
+  shortSpecsTab: boolean;
+  questionsTab: boolean;
+  reviewsTab: boolean;
+  related: boolean;
+  trustStrip: boolean;
+  sellerNote: boolean;
+  stickyGallery: boolean;
+};
+
+export type PopupMedia = "none" | "image" | "video";
+
+export type PopupItem = {
+  id: string;
+  enabled: boolean;
+  title: string;
+  text: string;
+  media: PopupMedia;
+  image: string;
+  videoUrl: string;
+  link: string;
+  linkLabel: string;
+  oncePerSession: boolean;
+};
+
+export type PopupSettings = {
+  items: PopupItem[];
+};
+
+export type SeoSettings = {
+  siteTitle: string;
+  titleTemplate: string;
+  description: string;
+  /** Comma-separated keyword list. */
+  keywords: string;
+  ogImage: string;
+  twitterHandle: string;
+  googleVerification: string;
+  bingVerification: string;
+  noindex: boolean;
 };
 
 export type SiteSettings = {
   identity: IdentitySettings;
+  seo: SeoSettings;
   marquee: {
     enabled: boolean;
     speed: number;
@@ -90,6 +144,9 @@ export type SiteSettings = {
   extras: VisibilityItem[];
   footer: FooterSettings;
   store: StoreSettings;
+  chat: ChatSettings;
+  productPage: ProductPageSettings;
+  popups: PopupSettings;
 };
 
 const defaultNav: VisibilityItem[] = [
@@ -161,13 +218,39 @@ const defaultFooter: FooterSettings = {
   mapHref: brand.map.link,
 };
 
+export const defaultProductPageSettings: ProductPageSettings = {
+  gallery: true,
+  banner: true,
+  quickOverview: true,
+  shortSpecsTab: true,
+  questionsTab: true,
+  reviewsTab: true,
+  related: true,
+  trustStrip: false,
+  sellerNote: false,
+  stickyGallery: false,
+};
+
 export const defaultSiteSettings: SiteSettings = {
   identity: {
     storeName: brand.name,
     tagline: "Secure · Smart · Digital",
     logoUrl: "",
     faviconUrl: "",
-    banner: { enabled: false, image: "", link: "" },
+    banner: { enabled: false, image: "", link: "", opacity: 100 },
+  },
+  seo: {
+    siteTitle: "DigitalMart BD — laptops, desktop PCs, components & gaming gear",
+    titleTemplate: "%s | DigitalMart BD",
+    description:
+      "Shop genuine laptops, desktop PCs, monitors, PC components, gaming gear and accessories in Bangladesh. Cash on delivery, bKash and Nagad, nationwide delivery.",
+    keywords:
+      "laptop price in Bangladesh, gaming laptop BD, desktop PC Bangladesh, monitor price BD, graphics card BD, DigitalMart BD",
+    ogImage: "/images/hero/gaming-hero.png",
+    twitterHandle: "",
+    googleVerification: "",
+    bingVerification: "",
+    noindex: false,
   },
   marquee: {
     enabled: true,
@@ -182,10 +265,10 @@ export const defaultSiteSettings: SiteSettings = {
   ],
   nav: defaultNav,
   actions: {
-    account: { visible: true, label: "Login / register", caption: "Account" },
+    account: { visible: true, label: "Login / Register", caption: "Account" },
     wishlist: { visible: true, label: "Wishlist" },
     compare: { visible: true, label: "Compare" },
-    cart: { visible: true, label: "My cart" },
+    cart: { visible: true, label: "Cart" },
     builder: {
       visible: true,
       label: "PC & CC camera builder",
@@ -205,9 +288,67 @@ export const defaultSiteSettings: SiteSettings = {
       note: "Final delivery charge may vary with your exact location and product weight. We confirm before dispatch.",
     },
   },
+  chat: {
+    enabled: true,
+    title: "DigitalMart Assistant",
+    welcome:
+      "Hi! I'm the DigitalMart assistant. Ask me about products, prices, stock, delivery charges or order tracking — I'll help you find the right fit.",
+  },
+  productPage: defaultProductPageSettings,
+  popups: {
+    items: [
+      {
+        id: "popup-under-construction",
+        enabled: true,
+        title: "",
+        text: "",
+        media: "image",
+        image: "/images/popups/under-construction.jpg",
+        videoUrl: "",
+        link: "",
+        linkLabel: "",
+        oncePerSession: true,
+      },
+    ],
+  },
 };
 
+export function newPopupItem(): PopupItem {
+  return {
+    id: `popup-${Date.now().toString(36)}`,
+    enabled: true,
+    title: "New popup",
+    text: "",
+    media: "none",
+    image: "",
+    videoUrl: "",
+    link: "",
+    linkLabel: "",
+    oncePerSession: true,
+  };
+}
+
 export const SETTINGS_STORAGE_KEY = "dm_site_settings_v3";
+
+function normalizePopups(stored: Partial<SiteSettings>["popups"] | undefined): PopupSettings {
+  if (!stored || !Array.isArray(stored.items)) return defaultSiteSettings.popups;
+  return {
+    items: stored.items
+      .filter((item) => Boolean(item) && typeof item === "object")
+      .map((item, index) => ({
+        id: typeof item.id === "string" && item.id ? item.id : `popup-${index + 1}`,
+        enabled: item.enabled !== false,
+        title: typeof item.title === "string" ? item.title : "",
+        text: typeof item.text === "string" ? item.text : "",
+        media: item.media === "image" || item.media === "video" ? item.media : "none",
+        image: typeof item.image === "string" ? item.image : "",
+        videoUrl: typeof item.videoUrl === "string" ? item.videoUrl : "",
+        link: typeof item.link === "string" ? item.link : "",
+        linkLabel: typeof item.linkLabel === "string" ? item.linkLabel : "",
+        oncePerSession: item.oncePerSession !== false,
+      })),
+  };
+}
 
 export function mergeSettings(stored: Partial<SiteSettings> | null | undefined): SiteSettings {
   if (!stored) return defaultSiteSettings;
@@ -217,12 +358,17 @@ export function mergeSettings(stored: Partial<SiteSettings> | null | undefined):
   const footer = stored.footer;
   const identity = stored.identity;
   const delivery = { ...defaultSiteSettings.store.delivery, ...(store.delivery ?? {}) };
+  const cartAction = { ...defaultSiteSettings.actions.cart, ...actions.cart };
+  if (cartAction.label === "My cart") cartAction.label = "Cart";
+  const accountAction = { ...defaultSiteSettings.actions.account, ...actions.account };
+  if (accountAction.label === "Login / register") accountAction.label = "Login / Register";
   return {
     identity: {
       ...defaultSiteSettings.identity,
       ...identity,
       banner: { ...defaultSiteSettings.identity.banner, ...(identity?.banner ?? {}) },
     },
+    seo: { ...defaultSiteSettings.seo, ...(stored.seo ?? {}) },
     marquee: {
       ...defaultSiteSettings.marquee,
       ...marquee,
@@ -231,10 +377,10 @@ export function mergeSettings(stored: Partial<SiteSettings> | null | undefined):
     topLinks: Array.isArray(stored.topLinks) ? stored.topLinks : defaultSiteSettings.topLinks,
     nav: Array.isArray(stored.nav) ? stored.nav : defaultSiteSettings.nav,
     actions: {
-      account: { ...defaultSiteSettings.actions.account, ...actions.account },
+      account: accountAction,
       wishlist: { ...defaultSiteSettings.actions.wishlist, ...actions.wishlist },
       compare: { ...defaultSiteSettings.actions.compare, ...actions.compare },
-      cart: { ...defaultSiteSettings.actions.cart, ...actions.cart },
+      cart: cartAction,
       builder: { ...defaultSiteSettings.actions.builder, ...actions.builder },
     },
     extras: Array.isArray(stored.extras) ? stored.extras : defaultSiteSettings.extras,
@@ -254,5 +400,14 @@ export function mergeSettings(stored: Partial<SiteSettings> | null | undefined):
       ...store,
       delivery,
     },
+    chat: {
+      ...defaultSiteSettings.chat,
+      ...(stored.chat ?? {}),
+    },
+    productPage: {
+      ...defaultProductPageSettings,
+      ...(stored.productPage ?? {}),
+    },
+    popups: normalizePopups(stored.popups),
   };
 }

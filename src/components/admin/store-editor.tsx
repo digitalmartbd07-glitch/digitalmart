@@ -1,18 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { CreditCard, Eye, Image as ImageIcon, Info, Trash2, Truck } from "lucide-react";
-import type { IdentitySettings, StoreSettings } from "@/lib/site-settings";
+import { CreditCard, Eye, Image as ImageIcon, Info, LayoutPanelTop, MessageCircle, Trash2, Truck } from "lucide-react";
+import type { ChatSettings, IdentitySettings, ProductPageSettings, StoreSettings } from "@/lib/site-settings";
 import { formatBDT } from "@/lib/data";
 import { AdminCard, AdminImageInput, AdminInput, StageControls, Toggle } from "./ui";
+import { PopupEditor } from "./popup-editor";
 import { useStagedSettings } from "./use-staged-settings";
 
 export function StoreEditor() {
   const { settings, update, editing, beginDraft } = useStagedSettings();
-  const { store, identity } = settings;
+  const { store, identity, chat } = settings;
+
+  const setProductPage = (patch: Partial<ProductPageSettings>) => {
+    update((previous) => ({ ...previous, productPage: { ...previous.productPage, ...patch } }));
+  };
 
   const setStore = (patch: Partial<StoreSettings>) => {
     update((previous) => ({ ...previous, store: { ...previous.store, ...patch } }));
+  };
+
+  const setChat = (patch: Partial<ChatSettings>) => {
+    update((previous) => ({ ...previous, chat: { ...previous.chat, ...patch } }));
   };
 
   const setIdentity = (patch: Partial<IdentitySettings>) => {
@@ -171,13 +180,36 @@ export function StoreEditor() {
               placeholder="/offers or https://…"
               hint="Whole banner becomes clickable when a link is set."
             />
+            <label className="block">
+              <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                Image opacity · {identity.banner.opacity ?? 100}%
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={identity.banner.opacity ?? 100}
+                onChange={(event) => setBanner({ opacity: Number(event.target.value) })}
+                aria-label="Global product banner opacity"
+                className="mt-2 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-ink-200 accent-brand-600"
+              />
+              <span className="mt-1 block text-[10px] text-ink-400">100% shows the banner fully; lower fades it out.</span>
+            </label>
           </div>
           <div className="rounded-xl border border-ink-100 bg-ink-50/50 p-3">
             <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-400">Preview</p>
             <div className="mt-2 overflow-hidden rounded-lg border border-ink-100 bg-white">
               {identity.banner.image ? (
                 // eslint-disable-next-line @next/next/no-img-element -- admin preview of admin-supplied URLs
-                <img src={identity.banner.image} alt="" className="h-20 w-full object-cover" />
+                <img
+                  src={identity.banner.image}
+                  alt=""
+                  style={{
+                    opacity: (identity.banner.opacity ?? 100) < 100 ? Math.max(0, identity.banner.opacity ?? 100) / 100 : undefined,
+                  }}
+                  className="h-20 w-full object-cover"
+                />
               ) : (
                 <div className="grid h-20 place-items-center bg-gradient-to-br from-ink-100 to-ink-200 text-[10px] font-semibold text-ink-400">
                   No banner image yet
@@ -186,6 +218,56 @@ export function StoreEditor() {
             </div>
           </div>
         </div>
+      </AdminCard>
+
+      <PopupEditor />
+
+      <AdminCard
+        title="Product page layout"
+        description="Choose what every product page shows. Turn sections off to simplify the page; changes apply to the whole catalogue on desktop, tablet and mobile."
+        action={
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-brand-700 ring-1 ring-brand-100">
+            <LayoutPanelTop size={11} /> Single product
+          </span>
+        }
+      >
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          {(
+            [
+              { key: "gallery", label: "Image gallery", hint: "Hover zoom, click-to-preview lightbox and up to 12 thumbnails." },
+              { key: "banner", label: "Gallery mini banner", hint: "Product banner (or global banner) under the gallery, any size image with its link." },
+              { key: "quickOverview", label: "Quick overview", hint: "Top specs, warranty, stock and SKU summary under the price." },
+              { key: "trustStrip", label: "Trust strip", hint: "Delivery, warranty, returns and COD notes under the buttons." },
+              { key: "sellerNote", label: "Call-for-price note", hint: "\"Want a better price?\" phone box under the trust strip." },
+              { key: "shortSpecsTab", label: "Short specifications tab", hint: "Compact spec cards plus the product highlights." },
+              { key: "questionsTab", label: "Customer questions tab", hint: "Approved questions with the public ask form." },
+              { key: "reviewsTab", label: "Reviews tab", hint: "Rating breakdown, approved reviews and the public review form." },
+              { key: "related", label: "Related products", hint: "Category-based product grid at the bottom." },
+              { key: "stickyGallery", label: "Sticky gallery on desktop", hint: "Keeps the image column in view while scrolling the details." },
+            ] as { key: keyof ProductPageSettings; label: string; hint: string }[]
+          ).map((item) => (
+            <label
+              key={item.key}
+              className="flex items-start justify-between gap-3 rounded-xl border border-ink-100 bg-white px-3 py-2.5"
+            >
+              <span className="min-w-0">
+                <span className="block text-[12px] font-semibold text-ink-800">{item.label}</span>
+                <span className="mt-0.5 block text-[10.5px] leading-snug text-ink-400">{item.hint}</span>
+              </span>
+              <Toggle
+                checked={settings.productPage[item.key]}
+                onChange={(value) => setProductPage({ [item.key]: value } as Partial<ProductPageSettings>)}
+                label={item.label}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="mt-3 flex items-start gap-1.5 text-[10.5px] leading-relaxed text-ink-500">
+          <Info size={12} className="mt-0.5 shrink-0" />
+          Description and Specifications share one tab. Customer questions and reviews are submitted from the product
+          page and published only after you approve them in Content → Customer questions / Product reviews. The gallery,
+          up to 12 thumbnails per product, is managed from each product&apos;s edit page.
+        </p>
       </AdminCard>
 
       <AdminCard
@@ -293,6 +375,70 @@ export function StoreEditor() {
               <p className="text-[9.5px] text-ink-400">{item.eta}</p>
             </div>
           ))}
+        </div>
+      </AdminCard>
+
+      <AdminCard
+        title="Live chat assistant"
+        description="A floating chat bubble appears on every storefront page for product, delivery and order questions. Answers come from your live catalogue — set OPENAI_API_KEY on the server to upgrade replies with an AI model."
+        action={
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold text-ink-500">{chat.enabled ? "Online" : "Hidden"}</span>
+            <Toggle
+              checked={chat.enabled}
+              onChange={(enabled) => setChat({ enabled })}
+              label="Show the live chat on the storefront"
+            />
+          </div>
+        }
+      >
+        <div className="grid gap-3 lg:grid-cols-[1fr_300px] lg:items-start">
+          <div className="space-y-3">
+            <AdminInput
+              label="Assistant name"
+              value={chat.title}
+              onChange={(title) => setChat({ title })}
+              placeholder="DigitalMart Assistant"
+              hint="Shown in the chat header on the storefront."
+            />
+            <label className="block">
+              <span className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                Welcome message
+              </span>
+              <textarea
+                value={chat.welcome}
+                onChange={(event) => setChat({ welcome: event.target.value })}
+                rows={3}
+                className="field w-full py-2 text-[12.5px]"
+                placeholder="Hi! How can I help you today?"
+              />
+              <span className="mt-1 block text-[10.5px] text-ink-400">
+                First message customers see when they open the chat.
+              </span>
+            </label>
+          </div>
+          <div className="rounded-xl border border-ink-100 bg-ink-50/50 p-3">
+            <p className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-ink-400">Storefront preview</p>
+            <div className="mt-2 overflow-hidden rounded-xl border border-ink-100 bg-white">
+              <div className="flex items-center gap-2 bg-[linear-gradient(120deg,#081621,#153651)] px-3 py-2.5 text-white">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-[#ef4a23] to-[#ff7a45]">
+                  <MessageCircle size={14} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[11.5px] font-bold">{chat.title || "DigitalMart Assistant"}</span>
+                  <span className="flex items-center gap-1 text-[9px] text-white/60">
+                    <span className="h-1 w-1 rounded-full bg-emerald-400" />
+                    Online
+                  </span>
+                </span>
+              </div>
+              <div className="bg-[#f4f6fa] p-2.5">
+                <p className="rounded-2xl rounded-bl-md border border-ink-100 bg-white px-2.5 py-2 text-[10px] leading-relaxed text-ink-600">
+                  {chat.welcome || "Hi! How can I help you today?"}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </AdminCard>
     </div>

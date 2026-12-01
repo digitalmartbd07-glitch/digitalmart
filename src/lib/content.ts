@@ -1,6 +1,17 @@
 import { bestSellers, brands, coupons, heroSlides, newArrivals, testimonials } from "@/lib/data";
 import type { HeroSlide } from "@/lib/types";
 
+export type BannerWidth = "1/1" | "1/2" | "1/3" | "1/4" | "1/5" | "1/6" | "1/8";
+
+export const BANNER_WIDTHS: BannerWidth[] = ["1/1", "1/2", "1/3", "1/4", "1/5", "1/6", "1/8"];
+
+/** Width of a banner as a percentage of its container. 1/3 → 33.33%. */
+export function bannerWidthPercent(width?: BannerWidth) {
+  if (!width) return null;
+  const denominator = Number(width.split("/")[1]);
+  return denominator > 0 ? 100 / denominator : null;
+}
+
 export type HeroSlideContent = {
   id: string;
   eyebrow: string;
@@ -16,6 +27,8 @@ export type HeroSlideContent = {
   accent: string;
   height: number;
   fit: "cover" | "contain";
+  /** Banner image opacity, 0–100. Missing = 100. */
+  imageOpacity?: number;
 };
 
 export type SideCard = {
@@ -26,6 +39,21 @@ export type SideCard = {
   cta: string;
   href: string;
   tone: "brand" | "emerald" | "amber";
+  width?: BannerWidth;
+};
+
+export type BuilderItem = {
+  id: string;
+  title: string;
+  text: string;
+  mediaType: "image" | "video";
+  media: string;
+  poster: string;
+  cta: string;
+  href: string;
+  tags: string[];
+  /** Banner media opacity, 0–100. Missing = 100. */
+  mediaOpacity?: number;
 };
 
 export type WhyIconKey =
@@ -51,11 +79,31 @@ export type WhyItem = {
   animation?: WhyAnimation;
 };
 
+export type HeadingAlign = "left" | "center" | "right";
+
+export type HeadingStyle = {
+  align?: HeadingAlign;
+  /** Any hex colour; empty keeps the theme colour. */
+  color?: string;
+  underline?: boolean;
+  /** Section title size in px. Homepage titles are at least 50px. */
+  fontSize?: number;
+};
+
+export const MIN_TITLE_FONT_SIZE = 50;
+export const MAX_TITLE_FONT_SIZE = 160;
+
+export function clampTitleFontSize(value: number) {
+  if (!Number.isFinite(value)) return MIN_TITLE_FONT_SIZE;
+  return Math.min(MAX_TITLE_FONT_SIZE, Math.max(MIN_TITLE_FONT_SIZE, Math.round(value)));
+}
+
 export type WhyTextStyle = {
   align?: "left" | "center";
   font?: "sans" | "display" | "bangla";
   titleSize?: "sm" | "md" | "lg" | "xl";
   eyebrowSize?: "sm" | "md" | "lg";
+  heading?: HeadingStyle;
 };
 
 export const WHY_ICON_OPTIONS: { value: WhyIconKey; label: string }[] = [
@@ -115,8 +163,17 @@ function normalizeWhyRow(row: Extract<HomeRow, { type: "why" }>): HomeRow {
 
 export type ProductRowMode = "latest" | "custom" | "upcoming" | "preorder" | "new" | "out-of-stock";
 
+export type CategoryDevice = "desktop" | "notebook" | "tablet" | "mobile";
+
+export const CATEGORY_DEVICE_OPTIONS: { value: CategoryDevice; label: string }[] = [
+  { value: "desktop", label: "Desktop" },
+  { value: "notebook", label: "Notebook" },
+  { value: "tablet", label: "Tablet" },
+  { value: "mobile", label: "Mobile" },
+];
+
 export type HomeRow = { id: string; visible: boolean } & (
-  | { type: "hero"; slides: HeroSlideContent[]; sideCards: SideCard[] }
+  | { type: "hero"; slides: HeroSlideContent[]; sideCards: SideCard[]; slideWidth?: BannerWidth }
   | ({ type: "why"; eyebrow: string; title: string; items: WhyItem[] } & WhyTextStyle)
   | {
       type: "categories";
@@ -124,6 +181,9 @@ export type HomeRow = { id: string; visible: boolean } & (
       title: string;
       description: string;
       categorySlugs: string[];
+      /** Slugs listed here only show on the chosen viewports; unlisted slugs show everywhere. */
+      categoryDevices?: Record<string, CategoryDevice[]>;
+      heading?: HeadingStyle;
     }
   | {
       type: "products";
@@ -135,6 +195,7 @@ export type HomeRow = { id: string; visible: boolean } & (
       limit: number;
       href: string;
       linkLabel: string;
+      heading?: HeadingStyle;
     }
   | {
       type: "banner";
@@ -144,6 +205,51 @@ export type HomeRow = { id: string; visible: boolean } & (
       caption: string;
       height: number;
       fit: "cover" | "contain";
+      /** Banner image opacity, 0–100. Missing = 100. */
+      imageOpacity?: number;
+    }
+  | {
+      type: "promo";
+      /** Full-width image banner or half image + half product info. */
+      layout: "full" | "split";
+      eyebrow: string;
+      title: string;
+      description: string;
+      cta: string;
+      href: string;
+      /** Uploaded image. Empty = the selected product's photo is used. */
+      image: string;
+      /** Full-banner height in px. */
+      height: number;
+      /** Banner image opacity, 0–100. Missing = 100. */
+      imageOpacity?: number;
+      /** Product featured in the split layout; empty keeps the text-only panel. */
+      productId: string;
+      /** Headline size in px, 50 minimum. */
+      fontSize: number;
+      theme: "dark" | "light";
+    }
+  | {
+      type: "slider";
+      eyebrow: string;
+      title: string;
+      description: string;
+      /** Category feeds the slider automatically, or pick products one by one. */
+      source: "category" | "custom";
+      categorySlug: string;
+      productIds: string[];
+      limit: number;
+      href: string;
+      linkLabel: string;
+      heading?: HeadingStyle;
+    }
+  | {
+      type: "builders";
+      eyebrow: string;
+      title: string;
+      description: string;
+      items: BuilderItem[];
+      heading?: HeadingStyle;
     }
   | {
       type: "brands";
@@ -151,6 +257,7 @@ export type HomeRow = { id: string; visible: boolean } & (
       title: string;
       description: string;
       brandSlugs: string[];
+      heading?: HeadingStyle;
     }
 );
 
@@ -162,6 +269,9 @@ export const ROW_TYPE_LABELS: Record<HomeRowType, string> = {
   categories: "Featured categories",
   products: "Product section",
   banner: "Image banner",
+  promo: "Banner + product feature",
+  slider: "Product slider",
+  builders: "Custom builders",
   brands: "Brand strip",
 };
 
@@ -212,13 +322,32 @@ export type Offer = {
   title: string;
   code: string;
   description: string;
+  /** Rich text written in the admin editor; preferred over `description` when set. */
+  descriptionHtml?: string;
   kind: "percent" | "flat" | "shipping" | "gift";
   value: number;
   minSpend: number;
+  /** First day the offer is live (YYYY-MM-DD). Empty = no start gate. */
+  startsAt?: string;
   expires: string;
   href: string;
+  bannerImage?: string;
+  bannerVideo?: string;
+  /** Banner box width on the offers page. Empty = 1/3. */
+  width?: BannerWidth;
   active: boolean;
 };
+
+export type OfferStatus = "running" | "scheduled" | "expired" | "inactive";
+
+/** Effective storefront state from the active switch plus the date window. */
+export function offerStatus(offer: Offer, today = new Date()): OfferStatus {
+  if (!offer.active) return "inactive";
+  const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  if (offer.startsAt && offer.startsAt > ymd) return "scheduled";
+  if (offer.expires && offer.expires < ymd) return "expired";
+  return "running";
+}
 
 export type TeamMember = {
   id: string;
@@ -231,7 +360,7 @@ export type TeamMember = {
   order: number;
 };
 
-export type CommentStatus = "pending" | "approved" | "spam";
+export type CommentStatus = "pending" | "approved" | "spam" | "rejected";
 
 export type CommentItem = {
   id: string;
@@ -248,6 +377,8 @@ export type ProductReview = {
   productSlug: string;
   productName: string;
   author: string;
+  /** Captured when a signed-in customer submits the form; used for email updates. */
+  email?: string;
   rating: number;
   title: string;
   body: string;
@@ -260,10 +391,14 @@ export type CustomerQuestion = {
   productSlug: string;
   productName: string;
   author: string;
+  /** Captured when a signed-in customer submits the form; used for email updates. */
+  email?: string;
   question: string;
   date: string;
   answer: string;
   answered: boolean;
+  /** Admin approval gate; absent means approved (older data). */
+  approved?: boolean;
 };
 
 export type ContentState = {
@@ -276,6 +411,8 @@ export type ContentState = {
   comments: CommentItem[];
   reviews: ProductReview[];
   questions: CustomerQuestion[];
+  /** One-time content migrations already applied to this store's data. */
+  migrations?: string[];
 };
 
 export const CONTENT_STORAGE_KEY = "dm_content_v1";
@@ -300,6 +437,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         font: "display",
         titleSize: "md",
         eyebrowSize: "md",
+        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
       };
     case "categories":
       return {
@@ -310,6 +448,8 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         title: "Featured categories",
         description: "",
         categorySlugs: [],
+        categoryDevices: {},
+        heading: { align: "center", fontSize: MIN_TITLE_FONT_SIZE },
       };
     case "products":
       return {
@@ -324,9 +464,55 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         limit: 10,
         href: "/products",
         linkLabel: "View all",
+        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
       };
     case "banner":
-      return { id, visible: true, type, image: "", link: "/products", eyebrow: "", caption: "", height: 220, fit: "cover" };
+      return { id, visible: true, type, image: "", link: "/products", eyebrow: "", caption: "", height: 220, fit: "cover", imageOpacity: 100 };
+    case "promo":
+      return {
+        id,
+        visible: true,
+        type,
+        layout: "full",
+        eyebrow: "Featured",
+        title: "This week's headline offer",
+        description: "",
+        cta: "Shop now",
+        href: "/products",
+        image: "",
+        height: 360,
+        imageOpacity: 100,
+        productId: "",
+        fontSize: 52,
+        theme: "dark",
+      };
+    case "slider":
+      return {
+        id,
+        visible: true,
+        type,
+        eyebrow: "Handpicked",
+        title: "Trending now",
+        description: "",
+        source: "category",
+        categorySlug: "",
+        productIds: [],
+        limit: 10,
+        href: "/products",
+        linkLabel: "View all",
+        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+      };
+    case "builders":
+      return {
+        id,
+        visible: true,
+        type,
+        eyebrow: "Custom builds",
+        title: "Built for the way you work and play",
+        description: "",
+        items: [],
+        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+      };
     case "brands":
       return {
         id,
@@ -336,6 +522,7 @@ export function createHomeRow(type: HomeRowType): HomeRow {
         title: "Shop trusted brands",
         description: "",
         brandSlugs: [],
+        heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
       };
   }
 }
@@ -401,6 +588,7 @@ export function seedContent(): ContentState {
     eyebrow: "Why DigitalMart BD",
     title: "Built for buyers who check the details",
     align: "left",
+    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
     font: "display",
     titleSize: "md",
     eyebrowSize: "md",
@@ -452,16 +640,18 @@ export function seedContent(): ContentState {
     limit: 10,
     href: "/products?sort=newest",
     linkLabel: "View all",
+    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
   };
 
   const categoriesRow: HomeRow = {
     id: "row-categories",
     visible: true,
     type: "categories",
-    eyebrow: "Browse",
-    title: "Shop by category",
-    description: "Laptops, desktops, components, monitors and more.",
+    eyebrow: "Featured Category",
+    title: "Featured Category",
+    description: "Get Your Desired Product from Featured Category!",
     categorySlugs: [],
+    heading: { align: "center", fontSize: MIN_TITLE_FONT_SIZE },
   };
 
   const dealBanner: HomeRow = {
@@ -476,6 +666,51 @@ export function seedContent(): ContentState {
     fit: "cover",
   };
 
+  const buildersRow: HomeRow = {
+    id: "row-builders",
+    visible: true,
+    type: "builders",
+    eyebrow: "Custom builders",
+    title: "Built for the way you work and play",
+    description: "Pick a starting point, tell us the budget and our team assembles, stress-tests and delivers it ready to run.",
+    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
+    items: [
+      {
+        id: "builder-gaming",
+        title: "Gaming rigs",
+        text: "RTX-powered builds tuned for high refresh rates and quiet thermals.",
+        mediaType: "image",
+        media: "/images/hero/gaming-hero.png",
+        poster: "",
+        cta: "Start your build",
+        href: "/builder",
+        tags: ["RTX 40 series", "Stress tested"],
+      },
+      {
+        id: "builder-workstation",
+        title: "Creator workstations",
+        text: "Render, edit and compile without waiting — balanced CPU, GPU and fast storage.",
+        mediaType: "image",
+        media: "/images/hero/desktop-hero.png",
+        poster: "",
+        cta: "Plan a workstation",
+        href: "/builder",
+        tags: ["Up to 128 GB RAM", "2-year warranty"],
+      },
+      {
+        id: "builder-office",
+        title: "Home & office PCs",
+        text: "Reliable everyday machines with clean cable management and genuine software.",
+        mediaType: "image",
+        media: "/images/hero/laptop-hero.png",
+        poster: "",
+        cta: "Build for work",
+        href: "/builder",
+        tags: ["Business ready", "On-site setup"],
+      },
+    ],
+  };
+
   const bestRow: HomeRow = {
     id: "row-best",
     visible: true,
@@ -488,6 +723,7 @@ export function seedContent(): ContentState {
     limit: 10,
     href: "/products?sort=popular",
     linkLabel: "View all",
+    heading: { align: "left", fontSize: MIN_TITLE_FONT_SIZE },
   };
 
   const brandsRow: HomeRow = {
@@ -501,7 +737,7 @@ export function seedContent(): ContentState {
   };
 
   return {
-    rows: [heroRow, whyRow, categoriesRow, latestRow, dealBanner, bestRow, brandsRow],
+    rows: [heroRow, whyRow, categoriesRow, latestRow, buildersRow, dealBanner, bestRow, brandsRow],
     pages: [
       {
         id: "page-about",
@@ -722,11 +958,11 @@ export function seedContent(): ContentState {
     team: [
       {
         id: "team-1",
-        name: "Mizanur Rahman",
+        name: "Imran Hossain",
         role: "Founder & store lead",
         image: "",
         bio: "Started DigitalMart as a repair counter and still personally tests every custom build before delivery.",
-        email: "mizan@digitalmartbd.com",
+        email: "hello@digitalmartbd.com",
         linkedin: "",
         order: 0,
       },
@@ -834,6 +1070,7 @@ export function seedContent(): ContentState {
         date: "2026-10-31",
         answer: "It has one SO-DIMM slot free, so you can add another 8 GB module.",
         answered: true,
+        approved: true,
       },
     ],
   };
@@ -857,10 +1094,52 @@ function mergePages(stored: SitePage[] | undefined, seeded: SitePage[]) {
 
 export function normalizeContent(parsed: Partial<ContentState>): ContentState {
   const seeded = seedContent();
-  const rows = Array.isArray(parsed.rows)
+  const migrations = Array.isArray(parsed.migrations) ? parsed.migrations : [];
+  let rows = Array.isArray(parsed.rows)
     ? parsed.rows.map((row) => (row.type === "why" ? normalizeWhyRow(row) : row))
     : seeded.rows;
-  return { ...seeded, ...parsed, rows, pages: mergePages(parsed.pages, seeded.pages) } as ContentState;
+
+  rows = rows.map((row) =>
+    row.type === "categories" && row.title === "Shop by category"
+      ? {
+          ...row,
+          eyebrow: "Featured Category",
+          title: "Featured Category",
+          description: "Get Your Desired Product from Featured Category!",
+        }
+      : row
+  );
+
+  if (!migrations.includes("section-title-50-v1")) {
+    rows = rows.map((row) => {
+      if (row.type === "why") {
+        return { ...row, heading: { ...row.heading, fontSize: row.heading?.fontSize ?? MIN_TITLE_FONT_SIZE } };
+      }
+      if (row.type === "categories" || row.type === "products" || row.type === "builders" || row.type === "brands" || row.type === "slider") {
+        return { ...row, heading: { ...row.heading, fontSize: row.heading?.fontSize ?? MIN_TITLE_FONT_SIZE } };
+      }
+      return row;
+    });
+    migrations.push("section-title-50-v1");
+  }
+
+  if (!migrations.includes("builders-row-v1") && !rows.some((row) => row.type === "builders")) {
+    const buildersRow = seeded.rows.find((row) => row.type === "builders");
+    if (buildersRow) {
+      const bestIndex = rows.findIndex((row) => row.id === "row-best");
+      const insertAt = bestIndex >= 0 ? bestIndex : rows.length;
+      rows = [...rows.slice(0, insertAt), buildersRow, ...rows.slice(insertAt)];
+      migrations.push("builders-row-v1");
+    }
+  }
+
+  return {
+    ...seeded,
+    ...parsed,
+    rows,
+    migrations,
+    pages: mergePages(parsed.pages, seeded.pages),
+  } as ContentState;
 }
 
 export function loadContent(): ContentState {

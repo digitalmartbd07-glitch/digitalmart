@@ -3,33 +3,49 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Info, Lock, LogIn, ShieldCheck, User } from "lucide-react";
+import { BarChart3, Eye, EyeOff, Lock, LogIn, Mail, ShieldCheck, ShoppingBag } from "lucide-react";
 import { AdminLogo } from "@/components/ui/logo";
-import { DEFAULT_ADMIN, signIn } from "@/lib/admin-auth";
+import { queueWelcome } from "@/components/auth/welcome-overlay";
+import { useAuth } from "@/components/auth-provider";
 import { cn } from "@/lib/utils";
+
+const floaters = [
+  { icon: ShoppingBag, label: "Orders live", className: "left-[6%] top-[22%] hidden xl:flex" },
+  { icon: ShieldCheck, label: "Sessions secured", className: "right-[7%] top-[30%] hidden xl:flex" },
+  { icon: BarChart3, label: "Reports ready", className: "left-[9%] bottom-[24%] hidden xl:flex" },
+];
 
 export default function AdminLoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("");
+  const { login, logout } = useAuth();
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError("");
-    if (!username.trim() || !password) {
-      setError("Enter both your username and password.");
+    if (!email.trim() || !password) {
+      setError("Enter both your email and password.");
       return;
     }
     setSubmitting(true);
-    if (signIn(username, password)) {
+    try {
+      const { user } = await login(email, password);
+      if (user.role !== "admin" && user.role !== "editor") {
+        await logout();
+        setError("This account does not have dashboard access.");
+        return;
+      }
+      queueWelcome({ name: user.name, role: user.role });
       router.replace("/admin");
-      return;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Incorrect email or password. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
-    setError("Incorrect username or password. Please try again.");
   };
 
   return (
@@ -45,8 +61,23 @@ export default function AdminLoginPage() {
       <div className="auth-orb pointer-events-none absolute -left-24 top-1/4 h-72 w-72 rounded-full bg-flame-500/30 blur-3xl" />
       <div className="auth-orb-slow pointer-events-none absolute -right-20 bottom-1/4 h-80 w-80 rounded-full bg-brand-400/25 blur-3xl" />
 
+      {floaters.map((floater, index) => (
+        <span
+          key={floater.label}
+          className={cn(
+            "dm-icon-float absolute items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-2 text-[11px] font-semibold text-white/80 backdrop-blur",
+            floater.className
+          )}
+          style={{ animationDelay: `${index * 0.8}s` }}
+        >
+          <floater.icon size={13} className="text-brand-200" />
+          {floater.label}
+        </span>
+      ))}
+
       <div className="auth-pop relative w-full max-w-[400px]">
-        <div className="rounded-3xl bg-white/95 p-7 shadow-[0_40px_80px_-30px_rgba(3,15,56,0.8)] ring-1 ring-white/40 backdrop-blur sm:p-9">
+        <div className="relative overflow-hidden rounded-3xl bg-white/95 p-7 shadow-[0_40px_80px_-30px_rgba(3,15,56,0.8)] ring-1 ring-white/40 backdrop-blur sm:p-9">
+          <span className="absolute inset-x-0 top-0 h-[3px] bg-[linear-gradient(90deg,#1157ff,#f2591c,#1157ff)] bg-[length:200%_100%] auth-gradient" />
           <div className="auth-anim flex flex-col items-center text-center">
             <AdminLogo />
             <h1 className="mt-5 font-display text-[22px] font-extrabold tracking-tight text-ink-900">
@@ -57,29 +88,35 @@ export default function AdminLoginPage() {
 
           <form onSubmit={submit} className="auth-anim auth-anim-delay-1 mt-6 space-y-4">
             <div>
-              <label htmlFor="admin-username" className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
-                Username
+              <label htmlFor="admin-email" className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                Email address
               </label>
               <div className="relative">
-                <User size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
+                <Mail size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
                 <input
-                  id="admin-username"
-                  value={username}
+                  id="admin-email"
+                  type="email"
+                  value={email}
                   onChange={(event) => {
-                    setUsername(event.target.value);
+                    setEmail(event.target.value);
                     setError("");
                   }}
-                  placeholder="admin"
-                  autoComplete="username"
+                  placeholder="you@digitalmartbd.com"
+                  autoComplete="email"
                   className={cn("field h-11 w-full py-0 pl-9 text-[13px]", error && "border-deal-500")}
                 />
               </div>
             </div>
 
             <div>
-              <label htmlFor="admin-password" className="mb-1 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
-                Password
-              </label>
+              <div className="mb-1 flex items-center justify-between">
+                <label htmlFor="admin-password" className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink-400">
+                  Password
+                </label>
+                <Link href="/login/forgot" className="text-[10px] font-semibold text-brand-600 hover:underline">
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <Lock size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
                 <input
@@ -117,22 +154,22 @@ export default function AdminLoginPage() {
 
           <div className="auth-anim auth-anim-delay-2 mt-5 rounded-xl border border-brand-100 bg-brand-50/70 px-3.5 py-3">
             <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-brand-700">
-              <Info size={12} /> Default sign-in
+              <ShieldCheck size={12} /> Staff access only
             </p>
             <p className="mt-1 text-[11.5px] leading-relaxed text-brand-900/80">
-              Username <code className="rounded bg-white px-1 py-0.5 font-bold ring-1 ring-brand-100">{DEFAULT_ADMIN.username}</code>{" "}
-              · Password <code className="rounded bg-white px-1 py-0.5 font-bold ring-1 ring-brand-100">{DEFAULT_ADMIN.password}</code>
+              Admins keep full access to every storefront and dashboard page. Sign-in attempts are rate-limited and
+              logged with location for the security report.
             </p>
-            <p className="mt-1 text-[10.5px] text-brand-900/60">Change both later from Account &amp; security in the dashboard.</p>
           </div>
         </div>
 
         <div className="mt-5 flex items-center justify-center gap-4 text-[11px] text-white/70">
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldCheck size={12} className="text-emerald-300" /> Demo-mode login — stored in this browser only
-          </span>
           <Link href="/" className="font-semibold text-white transition hover:text-white/80">
             Back to store
+          </Link>
+          <span className="h-3 w-px bg-white/20" />
+          <Link href="/login" className="font-semibold text-white transition hover:text-white/80">
+            Customer sign in
           </Link>
         </div>
       </div>

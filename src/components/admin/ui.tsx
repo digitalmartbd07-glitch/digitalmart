@@ -21,18 +21,18 @@ export function AdminCard({
   return (
     <section
       className={cn(
-        "admin-card-hover rounded-2xl border border-ink-100 bg-white p-5 shadow-[0_1px_2px_rgba(11,18,36,0.04),0_14px_30px_-24px_rgba(11,18,36,0.3)]",
+        "admin-card-hover overflow-hidden rounded-[14px] border border-[#e6eaf0] bg-white shadow-[0_1px_2px_rgba(16,24,40,0.05),0_6px_20px_rgba(16,24,40,0.06)]",
         className
       )}
     >
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e6eaf0] bg-gradient-to-b from-white to-[#fbfcfe] px-5 py-[18px]">
         <div>
-          <h2 className="font-display text-[15px] font-bold text-ink-900">{title}</h2>
+          <h2 className="text-[15.5px] font-bold text-[#0b1a2a]">{title}</h2>
           {description && <p className="mt-1 max-w-2xl text-[12px] leading-relaxed text-ink-500">{description}</p>}
         </div>
         {action}
       </div>
-      {children}
+      <div className="p-5">{children}</div>
     </section>
   );
 }
@@ -55,7 +55,7 @@ export function Toggle({
       onClick={() => onChange(!checked)}
       className={cn(
         "relative h-6 w-11 shrink-0 rounded-full transition",
-        checked ? "bg-brand-600" : "bg-ink-200"
+        checked ? "bg-[#ef4a23]" : "bg-ink-200"
       )}
     >
       <span
@@ -188,7 +188,7 @@ export function StageControls({ editing, onBegin }: { editing: boolean; onBegin:
     <button
       type="button"
       onClick={onBegin}
-      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-700 to-brand-600 px-3.5 py-2 text-[11.5px] font-bold text-white shadow-[0_10px_20px_-12px_rgba(0,38,175,0.9)] transition hover:from-brand-800 hover:to-brand-700"
+      className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-br from-[#ef4a23] to-[#ff6a3d] px-3.5 py-2 text-[11.5px] font-bold text-white shadow-[0_6px_16px_rgba(239,74,35,0.28)] transition hover:-translate-y-px hover:shadow-[0_8px_20px_rgba(239,74,35,0.35)]"
     >
       <PencilLine size={13} />
       Edit

@@ -1,27 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { GitCompareArrows, Heart, LayoutDashboard, LogIn, MapPin, Package, HelpCircle } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { GitCompareArrows, Heart, LayoutDashboard, LogIn, LogOut, MapPin, Package, HelpCircle, UserRound } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { brand } from "@/lib/brand";
 import { cn } from "@/lib/utils";
 
-const links = [
+const baseLinks = [
   { label: "Overview", href: "/account", icon: LayoutDashboard },
   { label: "My orders", href: "/account/orders", icon: Package },
   { label: "Wishlist", href: "/wishlist", icon: Heart },
   { label: "Compare", href: "/compare", icon: GitCompareArrows },
   { label: "Saved addresses", href: "/account#addresses", icon: MapPin },
   { label: "Help centre", href: "/faq", icon: HelpCircle },
-  { label: "Sign in", href: "/login", icon: LogIn },
 ];
 
 export function AccountSidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, logout } = useAuth();
+
+  const links = user
+    ? [...baseLinks, { label: "Profile & security", href: "/account/profile", icon: UserRound }]
+    : [...baseLinks, { label: "Sign in", href: "/login", icon: LogIn }];
+
+  const signOut = async () => {
+    await logout();
+    router.replace("/");
+  };
 
   return (
     <aside className="lg:sticky lg:top-[150px] lg:self-start">
       <div className="rounded-2xl border border-ink-100 bg-white p-2.5">
+        {user && (
+          <div className="mb-2 rounded-xl bg-ink-50 px-3 py-2.5">
+            <p className="text-[11.5px] font-bold text-ink-900">{user.name}</p>
+            <p className="text-[10px] text-ink-400">{user.email}</p>
+          </div>
+        )}
         <nav aria-label="Account">
           <ul className="space-y-0.5">
             {links.map((link) => {
@@ -41,6 +58,18 @@ export function AccountSidebar() {
                 </li>
               );
             })}
+            {user && (
+              <li>
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-[12px] font-semibold text-ink-600 transition hover:bg-red-50 hover:text-red-700"
+                >
+                  <LogOut size={15} className="text-ink-400" />
+                  Sign out
+                </button>
+              </li>
+            )}
           </ul>
         </nav>
       </div>

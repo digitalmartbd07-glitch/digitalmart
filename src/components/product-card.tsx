@@ -4,13 +4,24 @@ import Image from "next/image";
 import Link from "next/link";
 import { GitCompareArrows, Heart, ShoppingCart } from "lucide-react";
 import { brandName, discountPercent, formatBDT } from "@/lib/data";
+import { useCatalog } from "@/components/catalog-provider";
 import { useStore } from "@/components/store-provider";
 import { Rating } from "@/components/ui/rating";
 import { cn } from "@/lib/utils";
 import type { Product } from "@/lib/types";
 
-export function ProductCard({ product, className }: { product: Product; className?: string }) {
+export function ProductCard({
+  product,
+  className,
+  priority,
+}: {
+  product: Product;
+  className?: string;
+  priority?: boolean;
+}) {
   const { addToCart, toggleWishlist, toggleCompare, wishlist, compare, mounted } = useStore();
+  const { brands } = useCatalog();
+  const brandLabel = brands.find((item) => item.slug === product.brand)?.name ?? brandName(product.brand);
   const saved = mounted && wishlist.includes(product.slug);
   const comparing = mounted && compare.includes(product.slug);
   const discount = discountPercent(product);
@@ -19,7 +30,7 @@ export function ProductCard({ product, className }: { product: Product; classNam
   return (
     <article
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white transition duration-300 hover:-translate-y-1 hover:border-brand-200 hover:shadow-[0_18px_45px_-20px_rgba(11,18,36,0.35)]",
+        "pc-card relative flex flex-col overflow-hidden rounded-2xl border border-ink-100 bg-white",
         className
       )}
     >
@@ -29,9 +40,20 @@ export function ProductCard({ product, className }: { product: Product; classNam
             src={product.images[0]}
             alt={product.name}
             fill
+            priority={priority}
             sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
-            className="object-contain p-4 transition duration-500 group-hover:scale-[1.06]"
+            className="pc-img object-contain p-4"
           />
+          {product.images[1] && (
+            <Image
+              src={product.images[1]}
+              alt=""
+              aria-hidden
+              fill
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
+              className="pc-img pc-img-alt object-contain p-4"
+            />
+          )}
         </Link>
 
         <div className="pointer-events-none absolute left-2.5 top-2.5 flex flex-col items-start gap-1.5">
@@ -52,18 +74,21 @@ export function ProductCard({ product, className }: { product: Product; classNam
           )}
         </div>
 
-        <div className="absolute right-2.5 top-2.5 flex flex-col gap-1.5 opacity-100 transition md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+        <div className="pc-actions absolute right-2.5 top-2.5 flex flex-col gap-1.5">
           <button
             type="button"
             onClick={() => toggleWishlist(product.slug)}
             aria-label={saved ? "Remove from wishlist" : "Add to wishlist"}
             aria-pressed={saved}
             className={cn(
-              "grid h-8 w-8 place-items-center rounded-full border bg-white/95 shadow-sm backdrop-blur transition hover:bg-white",
-              saved ? "border-deal-500 text-deal-500" : "border-ink-100 text-ink-400 hover:text-deal-500"
+              "pc-btn relative grid h-8 w-8 place-items-center rounded-full border bg-white/95 shadow-sm backdrop-blur",
+              saved ? "border-deal-500 text-deal-500" : "border-ink-100 text-ink-400"
             )}
           >
-            <Heart size={15} className={saved ? "fill-deal-500" : ""} />
+            <Heart size={15} className={saved ? "fill-current" : ""} />
+            <span className="pc-tip pointer-events-none absolute right-full top-1/2 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-ink-900 px-2 py-1 text-[10px] font-semibold text-white shadow-md">
+              Add to Wishlist
+            </span>
           </button>
           <button
             type="button"
@@ -71,11 +96,14 @@ export function ProductCard({ product, className }: { product: Product; classNam
             aria-label={comparing ? "Remove from compare" : "Add to compare"}
             aria-pressed={comparing}
             className={cn(
-              "grid h-8 w-8 place-items-center rounded-full border bg-white/95 shadow-sm backdrop-blur transition hover:bg-white",
-              comparing ? "border-brand-500 text-brand-600" : "border-ink-100 text-ink-400 hover:text-brand-600"
+              "pc-btn relative grid h-8 w-8 place-items-center rounded-full border bg-white/95 shadow-sm backdrop-blur",
+              comparing ? "border-brand-500 text-brand-600" : "border-ink-100 text-ink-400"
             )}
           >
             <GitCompareArrows size={15} />
+            <span className="pc-tip pointer-events-none absolute right-full top-1/2 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md bg-ink-900 px-2 py-1 text-[10px] font-semibold text-white shadow-md">
+              Compare
+            </span>
           </button>
         </div>
 
@@ -88,7 +116,7 @@ export function ProductCard({ product, className }: { product: Product; classNam
 
       <div className="flex flex-1 flex-col gap-1.5 px-3 pb-3 pt-2">
         <span className="text-[10px] font-bold uppercase tracking-wider text-ink-400">
-          {brandName(product.brand)}
+          {brandLabel}
         </span>
         <Link
           href={`/product/${product.slug}`}
@@ -116,9 +144,9 @@ export function ProductCard({ product, className }: { product: Product; classNam
           type="button"
           disabled={product.stock === 0}
           onClick={() => addToCart(product.slug)}
-          className="mt-1.5 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-ink-200 bg-white text-[12px] font-semibold text-ink-700 transition hover:border-brand-600 hover:bg-brand-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-ink-200 disabled:hover:bg-white disabled:hover:text-ink-700"
+          className="pc-cart mt-2 inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#ef4a23] to-[#ff7a45] text-[12px] font-bold text-white shadow-[0_8px_18px_-12px_rgba(239,74,35,0.9)] transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-none disabled:bg-ink-200 disabled:text-ink-500 disabled:shadow-none"
         >
-          <ShoppingCart size={14} />
+          <ShoppingCart size={14} className="pc-cart-icon transition-transform duration-200" />
           Add to cart
         </button>
       </div>
