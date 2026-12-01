@@ -173,7 +173,7 @@ export function NotificationsManager() {
           await load(filter);
         }
       } catch {
-        // Best effort — the manual button below still works.
+        // Best effort — the manual button still works.
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
