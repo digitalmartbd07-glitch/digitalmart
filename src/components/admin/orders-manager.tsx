@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ChevronDown, FileText, Loader2, Package, PackageSearch, RefreshCw, Search, Truck } from "lucide-react";
+import { ChevronDown, FileText, Loader2, Package, PackageSearch, RefreshCw, Search, Trash2, Truck } from "lucide-react";
 import { AdminCard } from "./ui";
 import { apiFetch } from "@/lib/api-client";
 import { formatBDT } from "@/lib/data";
@@ -57,6 +57,7 @@ export function OrdersManager() {
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<
     Record<string, { status: OrderStatus; paymentStatus: PaymentStatus; adminNote: string }>
   >({});
@@ -121,6 +122,27 @@ export function OrdersManager() {
       setError(cause instanceof Error ? cause.message : "Could not update the order.");
     } finally {
       setSaving(null);
+    }
+  };
+
+  const remove = async (order: ClientOrder) => {
+    if (
+      !window.confirm(
+        `Delete order ${order.orderNumber} permanently? This cannot be undone — the customer's order history will lose it.`
+      )
+    ) {
+      return;
+    }
+    setDeleting(order.orderNumber);
+    setError("");
+    try {
+      await apiFetch(`/api/admin/orders/${encodeURIComponent(order.orderNumber)}`, { method: "DELETE" });
+      setOrders((entries) => entries.filter((entry) => entry.orderNumber !== order.orderNumber));
+      setTotal((value) => Math.max(0, value - 1));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the order.");
+    } finally {
+      setDeleting(null);
     }
   };
 

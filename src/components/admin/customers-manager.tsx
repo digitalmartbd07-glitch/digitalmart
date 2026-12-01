@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Search, ShieldCheck, ShieldOff, UserRound } from "lucide-react";
+import { Loader2, Search, ShieldCheck, ShieldOff, Trash2, UserRound } from "lucide-react";
 import { AdminCard } from "./ui";
 import { useAuth } from "@/components/auth-provider";
 import { MembershipBadge } from "@/components/membership-badge";
@@ -36,6 +36,27 @@ export function CustomersManager() {
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [updating, setUpdating] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  const deleteCustomer = async (customer: Customer) => {
+    if (
+      !window.confirm(
+        `Delete “${customer.name}” permanently? Their account and sessions will be removed. Orders stay in the order list.`
+      )
+    ) {
+      return;
+    }
+    setDeleting(customer.id);
+    setError("");
+    try {
+      await apiFetch(`/api/admin/customers/${encodeURIComponent(customer.id)}`, { method: "DELETE" });
+      setCustomers((entries) => entries.filter((entry) => entry.id !== customer.id));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete the customer.");
+    } finally {
+      setDeleting(null);
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -211,7 +232,7 @@ export function CustomersManager() {
                             type="button"
                             disabled={updating === customer.id}
                             onClick={() => void toggleStatus(customer)}
-                            aria-label={customer.status === "blocked" ? `Activate ${customer.name}` : `Block ${customer.name}`}
+                            aria-label={customer.status === "blocked" ? `Activate ${customer.name}` : `Deactivate ${customer.name}`}
                             className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-100 hover:text-ink-700 disabled:opacity-40"
                           >
                             {updating === customer.id ? (
@@ -221,6 +242,17 @@ export function CustomersManager() {
                             ) : (
                               <ShieldOff size={14} />
                             )}
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            disabled={deleting === customer.id}
+                            onClick={() => void deleteCustomer(customer)}
+                            aria-label={`Delete ${customer.name}`}
+                            className="grid h-7 w-7 place-items-center rounded-lg text-ink-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                          >
+                            {deleting === customer.id ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={14} />}
                           </button>
                         )}
                       </div>

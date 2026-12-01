@@ -33,3 +33,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return jsonError(error);
   }
 }
+
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const staff = await requireAdmin();
+    const { id } = await params;
+    if (!ObjectId.isValid(id)) throw new ApiError(400, "Invalid customer id.");
+    const userId = new ObjectId(id);
+    if (String(staff.id) === id) throw new ApiError(400, "You cannot delete your own account.");
+
+    const db = await getDb();
+    if (!db) throw new ApiError(503, "Database is not configured.");
+    const result = await db.collection(COLLECTIONS.users).deleteOne({ _id: userId, role: "customer" });
+    if (result.deletedCount === 0) throw new ApiError(404, "Customer not found.");
+
+    await db.collection(COLLECTIONS.sessions).deleteMany({ userId });
+    return jsonOk({});
+  } catch (error) {
+    return jsonError(error);
+  }
+}
