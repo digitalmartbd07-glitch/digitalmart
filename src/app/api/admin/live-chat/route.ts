@@ -11,8 +11,6 @@ import {
   unreadThreadCount,
 } from "@/lib/server/live-chat";
 
-export const dynamic = "force-dynamic";
-
 export async function GET(request: Request) {
   try {
     await requireStaff();
